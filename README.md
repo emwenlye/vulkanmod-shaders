@@ -238,7 +238,7 @@ formula applied by hand. `frameCounter` advanced ~300 every ~5 seconds
 cross-checks all lining up - this isn't just "didn't crash," it's "the
 actual numbers are right."
 
-- **Phase 4, gbuffer matrices (current):** added `gbufferModelView`,
+- **Phase 4, gbuffer matrices (done, confirmed working):** added `gbufferModelView`,
   `gbufferModelViewInverse`, and `gbufferProjectionInverse`. Rather than
   reading VulkanMod's own tracked `VRenderSystem.modelViewMatrix`/
   `projectionMatrix` (found via decompiling `VRenderSystem` - real
@@ -270,13 +270,17 @@ actual numbers are right."
   wrong quaternion-to-matrix conversion or a memory-layout bug scrambling
   values would very likely break this.
 
-**What to expect if it works:** check the log for a
-`[vulkanmod_shaders] Phase 4 gbufferModelView orthonormality check: OK`
-line. Then look around in-game - the test square should visibly shift
-color as you turn: looking straight up pushes it toward green, straight
-down away from green, and turning between north/south/east/west shifts
-red and blue, matching Minecraft's own axis convention (+X east, +Y up,
-+Z south) applied to the real direction the camera is looking.
+Confirmed working: the orthonormality check passed and the test square
+visibly shifts color as the camera turns, matching Minecraft's own axis
+convention (+X east, +Y up, +Z south) applied to the real direction the
+camera is looking.
+
+**Phase 4's scalar uniforms, vector uniforms, and camera matrices are
+all now real, verified, and confirmed working.** What's left of the
+originally-scoped phase is the shadow pass (a single depth attachment,
+fitting VulkanMod's existing single-attachment capability) and
+`renderStage` (still has no meaningful value at this mod's current
+single end-of-frame draw point).
 
 ## Building from source
 
