@@ -85,6 +85,15 @@ public final class MultiTargetOffscreenPass {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkCommandBuffer commandBuffer = Renderer.getCommandBuffer();
 
+            // Critical: this runs mid-frame, while VulkanMod's own main render pass (covering
+            // the whole frame, world + GUI) is still open on this exact command buffer. Vulkan
+            // does not allow nesting vkCmdBeginRenderPass calls on one command buffer - doing so
+            // anyway is what crashed inside the Intel driver (igvk64.dll) the first time this
+            // ran. Suspend it first, exactly how VulkanMod's own DefaultMainPass.bindAsTexture()
+            // does when it needs to do something else mid-frame, and resume it with
+            // rebindMainTarget() before returning.
+            Renderer.getInstance().endRenderPass(commandBuffer);
+
             VkClearValue.Buffer clearValues = VkClearValue.calloc(2, stack);
             clearValues.get(0).color().float32(stack.floats(0f, 0f, 0f, 1f));
             clearValues.get(1).color().float32(stack.floats(0f, 0f, 0f, 1f));
@@ -120,6 +129,10 @@ public final class MultiTargetOffscreenPass {
             // consistent, matching the pattern VulkanMod's own RenderPass.endRenderPass() uses.
             colorA.setCurrentLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             colorB.setCurrentLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+
+            // Resume the main render pass so the rest of this frame (and VulkanMod's own
+            // eventual Renderer.endFrame() -> mainPass.end()) finds the state it expects.
+            Renderer.getInstance().getMainPass().rebindMainTarget();
         }
 
         // One-time resources: the pipeline/layout/shader modules/render pass/framebuffer are not
