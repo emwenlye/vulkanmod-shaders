@@ -1,6 +1,7 @@
 package net.vulkanmodshaders.mixin;
 
 import net.vulkanmod.vulkan.util.DrawUtil;
+import net.vulkanmodshaders.LegacyTestPipeline;
 import net.vulkanmodshaders.MrtCompositePipeline;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -22,5 +23,6 @@ public class DrawUtilMixin {
     @Inject(method = "blitToScreen", at = @At("TAIL"))
     private static void vulkanmodShaders$drawTint(CallbackInfo ci) {
         MrtCompositePipeline.draw();
+        LegacyTestPipeline.draw();
     }
 }

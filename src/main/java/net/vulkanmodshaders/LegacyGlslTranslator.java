@@ -34,23 +34,44 @@ public final class LegacyGlslTranslator {
     private static final Set<String> OPAQUE_TYPES = Set.of(
             "sampler2D", "sampler3D", "samplerCube", "sampler2DShadow", "sampler2DArray");
 
-    private static final String PREPEND_VERTEX = """
-            in vec4 vmsVertex;
-            in vec3 vmsNormal;
-            in vec4 vmsColor;
-            in vec4 vmsMultiTexCoord0;
-            in vec4 vmsMultiTexCoord1;
-            uniform mat4 vmsTextureMatrix0;
-            uniform mat4 vmsTextureMatrix1;
-            uniform mat3 vmsNormalMatrix;
-            uniform mat4 vmsModelViewProjectionMatrix;""";
+    // Each placeholder is only declared if the construct it stands in for is actually used -
+    // declaring all of them unconditionally would give every translated shader the same fixed
+    // vertex-attribute/UBO interface whether it needs it or not, which real integrations (a
+    // pipeline with no vertex buffer bound, no UBO wired up) can't just ignore: Vulkan requires
+    // every declared shader interface variable to have a matching pipeline-side binding, unused
+    // or not.
+    private record Placeholder(String usagePattern, String declaration) {}
 
-    private static final String PREPEND_FRAGMENT = """
-            layout(location = 0) out vec4 vmsFragData0;
-            layout(location = 1) out vec4 vmsFragData1;
-            layout(location = 2) out vec4 vmsFragData2;
-            layout(location = 3) out vec4 vmsFragData3;
-            layout(location = 4) out vec4 vmsFragData4;""";
+    private static final List<Placeholder> VERTEX_PLACEHOLDERS = List.of(
+            new Placeholder("\\bgl_Vertex\\b|\\bftransform\\s*\\(", "in vec4 vmsVertex;"),
+            new Placeholder("\\bgl_Normal\\b", "in vec3 vmsNormal;"),
+            new Placeholder("\\bgl_Color\\b", "in vec4 vmsColor;"),
+            new Placeholder("\\bgl_MultiTexCoord0\\b", "in vec4 vmsMultiTexCoord0;"),
+            new Placeholder("\\bgl_MultiTexCoord1\\b", "in vec4 vmsMultiTexCoord1;"),
+            new Placeholder("\\bgl_TextureMatrix\\s*\\[\\s*0\\s*\\]", "uniform mat4 vmsTextureMatrix0;"),
+            new Placeholder("\\bgl_TextureMatrix\\s*\\[\\s*1\\s*\\]", "uniform mat4 vmsTextureMatrix1;"),
+            new Placeholder("\\bgl_NormalMatrix\\b", "uniform mat3 vmsNormalMatrix;"),
+            new Placeholder("\\bftransform\\s*\\(", "uniform mat4 vmsModelViewProjectionMatrix;"));
+
+    private static final List<Placeholder> FRAGMENT_PLACEHOLDERS;
+    static {
+        List<Placeholder> fragData = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            fragData.add(new Placeholder("\\bgl_FragData\\s*\\[\\s*" + i + "\\s*\\]",
+                    "layout(location = " + i + ") out vec4 vmsFragData" + i + ";"));
+        }
+        FRAGMENT_PLACEHOLDERS = List.copyOf(fragData);
+    }
+
+    private static String buildPrepend(String originalSource, List<Placeholder> placeholders) {
+        StringBuilder out = new StringBuilder();
+        for (Placeholder p : placeholders) {
+            if (Pattern.compile(p.usagePattern()).matcher(originalSource).find()) {
+                out.append(p.declaration()).append('\n');
+            }
+        }
+        return out.toString();
+    }
 
     // A declaration with no layout qualifier yet, e.g. "flat in vec4 color;" or
     // "out vec2 texCoord, lmCoord;" (legacy varying/attribute already renamed to in/out
@@ -63,6 +84,8 @@ public final class LegacyGlslTranslator {
     private record Uniform(String type, String names) {}
 
     public static String translate(String source, Stage stage) {
+        String prepend = buildPrepend(source, stage == Stage.VERTEX ? VERTEX_PLACEHOLDERS : FRAGMENT_PLACEHOLDERS);
+
         String s = source;
 
         s = s.replaceAll("#version\\s+120\\b", "#version 450");
@@ -95,14 +118,17 @@ public final class LegacyGlslTranslator {
             s = word(legacy).matcher(s).replaceAll("texture");
         }
 
-        s = insertAfterVersion(s, stage == Stage.VERTEX ? PREPEND_VERTEX : PREPEND_FRAGMENT);
+        s = insertAfterVersion(s, prepend.strip());
         s = assignLocations(s);
 
         List<Uniform> plain = new ArrayList<>();
         List<Uniform> opaque = new ArrayList<>();
         s = collectUniforms(s, plain, opaque);
         String ubo = buildUboBlock(plain);
-        String opaqueBindings = assignOpaqueBindings(opaque);
+        // Binding 0 is only reserved for the UBO if one actually exists - a shader with no
+        // plain uniforms (just samplers) gets samplers starting at binding 0, matching the
+        // convention PipelineConfig's own "samplers" list already uses elsewhere in this mod.
+        String opaqueBindings = assignOpaqueBindings(opaque, plain.isEmpty() ? 0 : 1);
         return insertAfterVersion(s, (ubo + opaqueBindings).strip());
     }
 
@@ -212,9 +238,9 @@ public final class LegacyGlslTranslator {
         return "layout(binding = 0) uniform VmsUniforms {\n" + body + "};\n";
     }
 
-    private static String assignOpaqueBindings(List<Uniform> opaqueUniforms) {
+    private static String assignOpaqueBindings(List<Uniform> opaqueUniforms, int startBinding) {
         StringBuilder out = new StringBuilder();
-        int binding = 1;
+        int binding = startBinding;
         for (Uniform u : opaqueUniforms) {
             for (String rawName : u.names().split(",")) {
                 String name = rawName.strip();

@@ -8,7 +8,7 @@ its own classes from the outside, the same way other VulkanMod addons
 Long-term goal: BSL Shaders support. See the project plan for the full phased
 roadmap - this is genuinely multi-milestone work, not a weekend project.
 
-## Current status: Phase 2 (first slice)
+## Current status: Phase 2 (in-game proof)
 
 - **Phase 0 (done, confirmed working):** injects one extra full-screen draw
   call into VulkanMod's own render loop (`DrawUtil.blitToScreen()`), using a
@@ -35,21 +35,41 @@ roadmap - this is genuinely multi-milestone work, not a weekend project.
   `DRAWBUFFERS` directives never ask for more than 5 targets at once, even
   though the pack uses 11 distinct persistent buffers across the whole
   frame). Confirmed: five correctly-colored vertical screen stripes.
-- **Phase 2, first slice (current - not yet wired into the running mod):**
-  `LegacyGlslTranslator` rewrites legacy OptiFine/Iris shaderpack GLSL
-  (`#version 120`, `attribute`/`varying`, fixed-function built-ins like
-  `gl_Vertex`/`gl_MultiTexCoord0`/`ftransform()`/`gl_FragData[N]`, the legacy
-  `texture2D`/`shadow2D`-family sampling calls) into GLSL an actual Vulkan
-  SPIR-V compiler accepts. Tested against BSL's real `gbuffers_basic.vsh`/
-  `.fsh` (its real settings/library `#include` tree resolved first, ~2000
-  lines) - the translated output was verified independently through
-  `glslangValidator --target-env vulkan1.2` and `spirv-val`, both passing for
-  both shader stages. This is a pure syntax/compilation proof, not a
-  rendering one - the placeholder attributes/uniforms it introduces aren't
-  wired to real per-vertex data or transform matrices yet (Phase 3/4), and
-  nothing in the mod calls this translator yet. BSL's own shader source was
-  never bundled or committed - all testing happened in scratch files outside
-  the repo, against the copy the user already owns.
+- **Phase 2, first slice (current):** `LegacyGlslTranslator` rewrites legacy
+  OptiFine/Iris shaderpack GLSL (`#version 120`, `attribute`/`varying`,
+  fixed-function built-ins like `gl_Vertex`/`gl_MultiTexCoord0`/
+  `ftransform()`/`gl_FragData[N]`, the legacy `texture2D`/`shadow2D`-family
+  sampling calls) into GLSL an actual Vulkan SPIR-V compiler accepts. Each
+  placeholder attribute/uniform it introduces is only declared when the
+  construct it stands in for is actually used - a shader that never touches
+  `gl_Vertex` gets no unused `in` attribute, so translated output only ever
+  declares the interface it actually needs.
+
+  Proven two ways: (1) against BSL's real `gbuffers_basic.vsh`/`.fsh` (its
+  real settings/library `#include` tree resolved first, ~2000 lines) -
+  verified independently through `glslangValidator --target-env vulkan1.2`
+  and `spirv-val`, both passing for both shader stages - proving the syntax
+  translation handles real, complex shaderpack source. (2) **In-game**, via
+  a new `LegacyTestPipeline`: a small synthetic legacy-style shader (written
+  for this test, not BSL's - no copyright concern) is translated at runtime
+  and fed through VulkanMod's own real `Pipeline.Builder` -> `GraphicsPipeline`
+  -> shaderc path, exactly like the Phase 0/1 pipelines - closing the loop
+  beyond the standalone compiler check alone. Deliberately narrow: only
+  exercises `varying`->`in`/`out` and `gl_FragData[N]`->named-output, using
+  the no-vertex-buffer full-screen-triangle trick so there's no vertex
+  attribute interface to get wrong (confirmed `CustomVertexFormat.NONE`
+  declares zero pipeline vertex attributes - any shader-side `in` attribute
+  here would be a real interface mismatch). The attribute/`gl_Vertex`/
+  uniform-matrix rules stay proven only at the compile level for now -
+  exercising those live needs real per-vertex data and UBO wiring (Phase
+  3/4). BSL's own shader source was never bundled or committed - all testing
+  against it happened in scratch files outside the repo, against the copy
+  the user already owns.
+
+**What to expect if it works:** on top of Phase 1b's five vertical stripes,
+a new translucent orange triangle covering roughly half the screen
+diagonally - a shape and color distinct from everything else, confirming
+the runtime-translated shader compiled and drew correctly.
 
 ## Building from source
 
