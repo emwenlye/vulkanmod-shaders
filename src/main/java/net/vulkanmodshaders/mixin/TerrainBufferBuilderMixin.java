@@ -6,6 +6,7 @@ import net.vulkanmodshaders.BlockIdHolder;
 import net.vulkanmodshaders.BlockIdRegistry;
 import net.vulkanmodshaders.BlockIdSample;
 import net.vulkanmodshaders.QuadAttributeHolder;
+import net.vulkanmodshaders.TerrainPositionSample;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.Mixin;
@@ -43,6 +44,9 @@ public class TerrainBufferBuilderMixin implements BlockIdHolder, QuadAttributeHo
     private int vulkanmodShaders$currentBlockId = -1;
     private int[] vulkanmodShaders$blockIds = new int[64];
 
+    private float vulkanmodShaders$currentX, vulkanmodShaders$currentY, vulkanmodShaders$currentZ;
+    private float[] vulkanmodShaders$positions = new float[192];
+
     private float vulkanmodShaders$currentMidU, vulkanmodShaders$currentMidV;
     private float[] vulkanmodShaders$midTexCoords = new float[128];
 
@@ -71,6 +75,24 @@ public class TerrainBufferBuilderMixin implements BlockIdHolder, QuadAttributeHo
         this.vulkanmodShaders$currentTanW = w;
     }
 
+    // Real per-vertex position, for feeding real terrain geometry into the shadow pass (as
+    // opposed to the fixed test triangles ShadowMapPass currently draws). Captured by injecting
+    // directly into vertex(...) itself - the real method's own body (confirmed from the
+    // decompiled source) writes the compressed vertex data then calls endVertex() internally, so
+    // by the time the existing endVertex() TAIL hook below runs, these "current" fields are
+    // already set to the right vertex's values. This sidesteps needing to replicate
+    // BlockRenderer.bufferQuad's own per-corner iteration order (which starts at a
+    // light-data-dependent index and wraps with & 3) - a real risk if position capture had been
+    // done at the bufferQuad call site instead, the way mc_midTexCoord/at_tangent are (those are
+    // quad-shared, not per-vertex, so getting the order wrong there wouldn't misalign anything).
+    @Inject(method = "vertex", at = @At("HEAD"))
+    private void vulkanmodShaders$captureCurrentPosition(
+            float x, float y, float z, int color, float u, float v, int light, int packedNormal, CallbackInfo ci) {
+        this.vulkanmodShaders$currentX = x;
+        this.vulkanmodShaders$currentY = y;
+        this.vulkanmodShaders$currentZ = z;
+    }
+
     @Inject(method = "endVertex", at = @At("TAIL"))
     private void vulkanmodShaders$recordAttributes(CallbackInfo ci) {
         if (this.vulkanmodShaders$size == this.vulkanmodShaders$blockIds.length) {
@@ -80,6 +102,8 @@ public class TerrainBufferBuilderMixin implements BlockIdHolder, QuadAttributeHo
                     Arrays.copyOf(this.vulkanmodShaders$midTexCoords, this.vulkanmodShaders$midTexCoords.length * 2);
             this.vulkanmodShaders$tangents =
                     Arrays.copyOf(this.vulkanmodShaders$tangents, this.vulkanmodShaders$tangents.length * 2);
+            this.vulkanmodShaders$positions =
+                    Arrays.copyOf(this.vulkanmodShaders$positions, this.vulkanmodShaders$positions.length * 2);
         }
         int i = this.vulkanmodShaders$size;
         this.vulkanmodShaders$blockIds[i] = this.vulkanmodShaders$currentBlockId;
@@ -89,6 +113,9 @@ public class TerrainBufferBuilderMixin implements BlockIdHolder, QuadAttributeHo
         this.vulkanmodShaders$tangents[i * 4 + 1] = this.vulkanmodShaders$currentTanY;
         this.vulkanmodShaders$tangents[i * 4 + 2] = this.vulkanmodShaders$currentTanZ;
         this.vulkanmodShaders$tangents[i * 4 + 3] = this.vulkanmodShaders$currentTanW;
+        this.vulkanmodShaders$positions[i * 3] = this.vulkanmodShaders$currentX;
+        this.vulkanmodShaders$positions[i * 3 + 1] = this.vulkanmodShaders$currentY;
+        this.vulkanmodShaders$positions[i * 3 + 2] = this.vulkanmodShaders$currentZ;
         this.vulkanmodShaders$size = i + 1;
     }
 
@@ -126,6 +153,35 @@ public class TerrainBufferBuilderMixin implements BlockIdHolder, QuadAttributeHo
             Block block = BlockIdRegistry.blockForId(sampledId);
             LOGGER.info("[vulkanmod_shaders] Phase 3 readback sample: id {} read back from side buffer = {} (parity {} -> expect {})",
                     sampledId, block, sampledId % 2 == 0 ? "even" : "odd", sampledId % 2 == 0 ? "RED" : "BLUE");
+        }
+
+        // Real terrain for the shadow pass: capture one whole compiled section's worth of real
+        // per-vertex positions (not just a single sample value like BlockIdSample) for building
+        // an actual GPU vertex buffer later. Require a reasonably sized section (not a near-empty
+        // one from a mostly-air chunk) so the captured mesh is visually meaningful once drawn.
+        if (realVertices >= 200 && TerrainPositionSample.tryCapture(this.vulkanmodShaders$positions, realVertices)) {
+            float[] captured = TerrainPositionSample.positions();
+            boolean allFinite = true;
+            float minX = Float.MAX_VALUE, maxX = -Float.MAX_VALUE;
+            float minY = Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
+            float minZ = Float.MAX_VALUE, maxZ = -Float.MAX_VALUE;
+            for (int v = 0; v < realVertices; v++) {
+                float px = captured[v * 3], py = captured[v * 3 + 1], pz = captured[v * 3 + 2];
+                if (!Float.isFinite(px) || !Float.isFinite(py) || !Float.isFinite(pz)) {
+                    allFinite = false;
+                    break;
+                }
+                minX = Math.min(minX, px); maxX = Math.max(maxX, px);
+                minY = Math.min(minY, py); maxY = Math.max(maxY, py);
+                minZ = Math.min(minZ, pz); maxZ = Math.max(maxZ, pz);
+            }
+            if (allFinite) {
+                LOGGER.info("[vulkanmod_shaders] Terrain position sample: {} vertices, "
+                                + "x=[{}, {}] y=[{}, {}] z=[{}, {}]",
+                        realVertices, minX, maxX, minY, maxY, minZ, maxZ);
+            } else {
+                LOGGER.warn("[vulkanmod_shaders] Terrain position sample: {} vertices, NOT ALL FINITE", realVertices);
+            }
         }
 
         // mc_midTexCoord/at_tangent are new math (UV averaging, tangent-basis computation from

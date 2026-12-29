@@ -355,8 +355,34 @@ and continuously across samples - not frozen, not jumping. This
 confirms the actual implementation matches the intended math, not just
 that the numbers look reasonable.
 
-Still ahead for a real shadow pass: feeding real terrain geometry into
-it instead of the 3 fixed test triangles.
+- **Feeding real terrain into the shadow pass, step 1: capture (current):**
+  the first step toward replacing the 3 fixed test triangles with real
+  world geometry. Extended `TerrainBufferBuilderMixin`'s existing side
+  buffer (already proven for block ID/midTexCoord/tangent) with real
+  per-vertex positions, captured by injecting directly into
+  `TerrainBufferBuilder.vertex(x,y,z,...)` itself rather than at the
+  `BlockRenderer.bufferQuad` call site - position is per-*vertex* (unlike
+  the quad-shared midTexCoord/tangent), so capturing it at `bufferQuad`
+  would mean replicating its own per-corner iteration order (which starts
+  at a light-data-dependent index and wraps with `& 3`) - a real risk of
+  silently misaligning positions with the wrong vertex. Hooking
+  `vertex(...)` directly sidesteps that risk entirely, since it's the
+  exact method that already receives each vertex's resolved coordinates
+  in the real order.
+
+  Added a one-time capture (`TerrainPositionSample`, same pattern as
+  `BlockIdSample`) of a whole compiled section's worth of real positions
+  (not just a single value) for building an actual GPU vertex buffer in
+  the next step, plus numeric verification logging (finite-check and the
+  real x/y/z bounding range) - this also answers a real open question:
+  whether these positions are section-relative (small, bounded values)
+  or already world-absolute, which the next step's math depends on
+  getting right.
+
+**What to expect if it works:** check the log for a
+`[vulkanmod_shaders] Terrain position sample: N vertices, x=[...] y=[...]
+z=[...]` line, and whether the ranges look section-relative (roughly
+0-16) or world-absolute (matching your actual coordinates).
 
 ## Building from source
 
