@@ -150,29 +150,32 @@ anything real gets built.
   data, the side buffer stays in sync with itself, and it's genuinely
   readable by other code and correctly influences what renders. Three
   real bugs found and fixed along the way, none silent.
-- **Phase 3, mc_midTexCoord/at_tangent (current):** the remaining
-  per-vertex shaderpack attributes. `BlockRenderer.bufferQuad` receives a
-  quad's 4 raw corner positions/UVs directly as parameters before its own
-  loop emits them - both attributes compute entirely from that, with zero
-  need to touch the loop itself. `mc_midTexCoord` is the average of the 4
-  corner UVs (identical to Iris's own (min+max)/2 for an axis-aligned
-  quad); `at_tangent` is the standard tangent-basis formula from two edge
-  vectors and their UV deltas, with a degenerate-UV fallback to avoid
-  NaN/Infinity from a near-zero denominator. Pushed onto the side buffer
-  through a new `QuadAttributeHolder` duck interface, using the same
-  per-vertex array + `endVertex()` hook the block ID already proved.
+- **Phase 3, mc_midTexCoord/at_tangent (done, confirmed working):** the
+  remaining per-vertex shaderpack attributes. `BlockRenderer.bufferQuad`
+  receives a quad's 4 raw corner positions/UVs directly as parameters
+  before its own loop emits them - both attributes compute entirely from
+  that, with zero need to touch the loop itself. `mc_midTexCoord` is the
+  average of the 4 corner UVs (identical to Iris's own (min+max)/2 for an
+  axis-aligned quad); `at_tangent` is the standard tangent-basis formula
+  from two edge vectors and their UV deltas, with a degenerate-UV
+  fallback to avoid NaN/Infinity from a near-zero denominator. Pushed
+  onto the side buffer through a new `QuadAttributeHolder` duck
+  interface, using the same per-vertex array + `endVertex()` hook the
+  block ID already proved.
 
-  Different verification than the block ID needed: that only had to prove
-  the *plumbing* works (already settled). This is real new math, so what
-  matters is numerical sanity - the first 10 samples get checked for
-  NaN/Infinity rather than silently let through.
+  Confirmed: all 10 samples finite, zero `NOT FINITE` warnings, and the
+  values are semantically sensible, not just numerically well-behaved -
+  plausible atlas-space UV fractions, properly normalized tangent unit
+  vectors along cardinal axes and diagonals, and the same midTexCoord
+  recurring across different tangent directions in a way that matches a
+  cube block reusing one texture across differently-oriented faces.
 
-**What to expect if it works:** still no visual change - this phase has no
-new consumer test (the block-ID readback already proved the mechanism
-generically; re-proving it for two more values doesn't add new coverage).
-Check the log for `[vulkanmod_shaders] Phase 3 quad attributes OK:
-midTexCoord=(...) tangent=(...)` lines with plausible-looking finite
-numbers, and that there are no `NOT FINITE` lines instead.
+**Phase 3 is now substantially complete:** every per-vertex shaderpack
+attribute this project set out to capture (mc_Entity's block ID,
+mc_midTexCoord, at_tangent) is captured, stored in a side buffer proven to
+stay in lockstep with the real one, and - for the block ID - proven
+genuinely readable and correctly influential on what renders. Four real
+bugs found and fixed along the way, none silent.
 
 ## Building from source
 
