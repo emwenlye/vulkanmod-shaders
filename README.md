@@ -100,21 +100,30 @@ anything real gets built.
   Mixin confirmed it fires with real `BlockState`s (stone, dirt,
   oak_log/oak_leaves variants, ...) across multiple concurrent builder
   threads, no crash, before building anything real around it.
-- **Phase 3, step 2 (current):** the real per-vertex side buffer.
-  `setBlockAttributes` now assigns a placeholder ID per *Block* (not full
-  `BlockState` - oak_log's axis variants and oak_leaves' distance variants
-  collapse to one ID each, matching Iris's own mc_Entity convention) and
-  pushes it to all of that section's buffer builders via a small duck
-  interface (`BlockIdHolder`). Each `TerrainBufferBuilder` keeps a **plain
-  Java `int[]`**, not native memory - deliberately, since nothing consumes
-  this via Vulkan yet, and a managed array is categorically safer than
-  hand-rolling malloc/realloc/free bookkeeping for data that isn't being
-  handed to the GPU. Kept in lockstep by hooking `endVertex()` (the one
-  place every vertex-emission path already funnels through) and `clear()`.
+- **Phase 3, step 2 (done, confirmed working):** the real per-vertex side
+  buffer. `setBlockAttributes` now assigns a placeholder ID per *Block*
+  (not full `BlockState` - oak_log's axis variants and oak_leaves'
+  distance variants collapse to one ID each, matching Iris's own
+  mc_Entity convention) and pushes it to all of that section's buffer
+  builders via a small duck interface (`BlockIdHolder`). Each
+  `TerrainBufferBuilder` keeps a **plain Java `int[]`**, not native memory
+  - deliberately, since nothing consumes this via Vulkan yet, and a
+  managed array is categorically safer than hand-rolling malloc/realloc/
+  free bookkeeping for data that isn't being handed to the GPU. Kept in
+  lockstep by hooking `endVertex()` (the one place every vertex-emission
+  path already funnels through) and `clear()`.
 
   Added temporary, capped verification: on `end()`, logs whether the side
   array's vertex count actually matches the real buffer's - confirmation
-  if so, a warning if not, capped at 10 either way.
+  if so, a warning if not, capped at 10 either way. Confirmed: 10/10 OK,
+  zero mismatches, vertex counts from 40 to 1120 across multiple builder
+  threads.
+
+  One real bug hit and fixed first: `BlockIdHolder` crashed at launch
+  because it lived inside `net.vulkanmodshaders.mixin` - the package
+  Mixin itself owns per `vulkanmod_shaders.mixins.json`, which refuses to
+  let normal code reference anything inside it directly. Fixed by moving
+  it to the ordinary `net.vulkanmodshaders` package.
 
 **What to expect if it works:** still no visual change (nothing draws with
 this data yet). Check the log for `[vulkanmod_shaders] Phase 3 side buffer
