@@ -279,7 +279,7 @@ camera is looking.
 all now real, verified, and confirmed working.** What's left of the
 originally-scoped phase is the shadow pass and `renderStage`.
 
-- **Shadow pass, first slice (current):** a real surprise on
+- **Shadow pass, first slice (done, confirmed working):** a real surprise on
   investigation - expected a depth-only render target to fit VulkanMod's
   existing single-attachment capability, but decompiling `RenderPass`/
   `Framebuffer` found neither actually supports depth-only: `RenderPass.
@@ -313,10 +313,14 @@ the sampler to "Sampler0", matching `MrtCompositePipeline`'s own
 convention exactly - a constraint that pipeline was already satisfying
 by accident, not something previously understood as a hard requirement.
 
-**What to expect if it works:** a new bottom-right test square showing
-three vertical half-triangle bands of different brightness (darker =
-closer to the near plane), with the rest of the square white (the
-cleared, untouched depth value).
+Confirmed working: no crash, and the test square shows three vertical
+bands of different grey, matching the prediction exactly. This proves
+the full depth-only round trip end to end - a depth-only Vulkan
+attachment created (working around VulkanMod's own gaps), rendered into
+with real depth values, and sampled back correctly as a texture by
+separate pipeline code. Still ahead for a real shadow pass: a real
+light-space transform (from actual sun/moon direction) and feeding real
+terrain geometry into it instead of synthetic test triangles.
 
 ## Building from source
 
