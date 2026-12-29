@@ -1,5 +1,5 @@
 {
     "samplers": [
-        { "name": "ShadowMap" }
+        { "name": "Sampler0" }
     ]
 }

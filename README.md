@@ -300,14 +300,23 @@ originally-scoped phase is the shadow pass and `renderStage`.
   pass. `ShadowMapViewPipeline` samples it back and visualizes the raw
   depth as grayscale in a new bottom-right test square.
 
+**Crashed on the first attempt, found and fixed.** Real crash:
+`java.lang.IllegalArgumentException` at `ImageDescriptor.<init>`. Root
+cause, found by reading the actual decompiled source: `PipelineConfig.
+parseSamplerNode` resolves a JSON sampler's `"name"` via
+`VTextureSelector.getTextureIdx(name)`, which is a hardcoded `switch`
+recognizing only a fixed list ("Sampler0".."Sampler7" plus a few vanilla
+aliases) - not a free-form lookup. This slice's custom name "ShadowMap"
+wasn't in that list, so it resolved to `imageIdx=-1`, which
+`ImageDescriptor`'s constructor explicitly rejects. Fixed by renaming
+the sampler to "Sampler0", matching `MrtCompositePipeline`'s own
+convention exactly - a constraint that pipeline was already satisfying
+by accident, not something previously understood as a hard requirement.
+
 **What to expect if it works:** a new bottom-right test square showing
 three vertical half-triangle bands of different brightness (darker =
 closer to the near plane), with the rest of the square white (the
-cleared, untouched depth value). This is a meaningfully higher-risk
-increment than recent ones - the first entirely new raw-Vulkan render
-pass/pipeline shape since Phase 1b, working around two confirmed gaps in
-VulkanMod's own classes - so a driver-level crash is more plausible here
-than in the uniform-data work since Phase 1b.
+cleared, untouched depth value).
 
 ## Building from source
 
