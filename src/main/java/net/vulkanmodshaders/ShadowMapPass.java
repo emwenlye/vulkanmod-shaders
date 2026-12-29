@@ -96,7 +96,18 @@ public final class ShadowMapPass {
             lightViewProjection.get(matrixBuffer);
             vkCmdPushConstants(commandBuffer, pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, matrixBuffer);
 
-            vkCmdDraw(commandBuffer, 9, 1, 0, 0);
+            // Real terrain, once a section's worth of real positions has been captured
+            // (TerrainPositionSample) and turned into an actual GPU vertex buffer
+            // (TerrainShadowMesh) - until then, nothing is drawn this frame (the depth target
+            // just stays cleared), rather than falling back to the old synthetic triangles,
+            // since the real sample is expected within the first second of a world loading.
+            TerrainShadowMesh.ensureBuilt();
+            if (TerrainShadowMesh.isReady()) {
+                LongBuffer vertexBuffers = stack.longs(TerrainShadowMesh.vertexBufferId());
+                LongBuffer offsets = stack.longs(0L);
+                vkCmdBindVertexBuffers(commandBuffer, 0, vertexBuffers, offsets);
+                vkCmdDraw(commandBuffer, TerrainShadowMesh.vertexCount(), 1, 0, 0);
+            }
 
             vkCmdEndRenderPass(commandBuffer);
 
@@ -251,8 +262,25 @@ public final class ShadowMapPass {
                     .module(fragModule)
                     .pName(entryPoint);
 
+            // A single vec3 position attribute - real terrain positions (TerrainShadowMesh),
+            // tightly packed, no color/UV/normal needed for a depth-only pass.
+            VkVertexInputBindingDescription.Buffer bindingDescription = VkVertexInputBindingDescription.calloc(1, stack);
+            bindingDescription.get(0)
+                    .binding(0)
+                    .stride(3 * Float.BYTES)
+                    .inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
+
+            VkVertexInputAttributeDescription.Buffer attributeDescription = VkVertexInputAttributeDescription.calloc(1, stack);
+            attributeDescription.get(0)
+                    .location(0)
+                    .binding(0)
+                    .format(VK_FORMAT_R32G32B32_SFLOAT)
+                    .offset(0);
+
             VkPipelineVertexInputStateCreateInfo vertexInputInfo = VkPipelineVertexInputStateCreateInfo.calloc(stack);
             vertexInputInfo.sType(VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO);
+            vertexInputInfo.pVertexBindingDescriptions(bindingDescription);
+            vertexInputInfo.pVertexAttributeDescriptions(attributeDescription);
 
             VkPipelineInputAssemblyStateCreateInfo inputAssembly = VkPipelineInputAssemblyStateCreateInfo.calloc(stack);
             inputAssembly.sType(VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO);

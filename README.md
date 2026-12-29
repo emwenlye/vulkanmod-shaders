@@ -379,10 +379,35 @@ that the numbers look reasonable.
   or already world-absolute, which the next step's math depends on
   getting right.
 
-**What to expect if it works:** check the log for a
-`[vulkanmod_shaders] Terrain position sample: N vertices, x=[...] y=[...]
-z=[...]` line, and whether the ranges look section-relative (roughly
-0-16) or world-absolute (matching your actual coordinates).
+Confirmed: real logged range was `x=[0.0, 16.0] y=[7.0, 16.0] z=[0.0,
+16.0]` - genuinely section-relative (a 16x16 section footprint), not
+world-absolute. This settles the open question the next step needed
+answered.
+
+- **Feeding real terrain into the shadow pass, step 2: a real GPU vertex
+  buffer (current):** replaces the 3 fixed test triangles with the
+  actual captured section's real positions, rendered through a real
+  Vulkan vertex buffer for the first time in this project. Reused
+  VulkanMod's own `Buffer`/`MemoryTypes` abstractions (found by reading
+  the decompiled `net.vulkanmod.vulkan.memory` package) rather than
+  hand-rolling `vkAllocateMemory`/memory-type discovery - the same
+  "reuse a proven abstraction instead of writing new low-level code"
+  approach already used for `VulkanImage.builder()` with the shadow
+  depth image itself. Positions are shifted by -8 on x/z (matching the
+  earlier test triangles' centering convention) so the captured section
+  sits roughly centered in the existing ortho frustum.
+
+  This is a genuinely higher-risk increment - the first real GPU vertex
+  buffer in this project (previous pipelines either had no vertex input
+  at all or used a hardcoded in-shader array), and the first use of
+  VulkanMod's `Buffer`/`MemoryTypes` classes. Until a real section's
+  worth of positions has been captured (typically within the first
+  second of a world loading), nothing is drawn into the shadow map that
+  frame rather than falling back to the old test triangles.
+
+**What to expect if it works:** the bottom-right square should now show
+the depth shape of an actual real terrain section as a grayscale
+silhouette from directly above, not the old synthetic triangle bands.
 
 ## Building from source
 
