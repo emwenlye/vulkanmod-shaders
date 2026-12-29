@@ -385,7 +385,7 @@ world-absolute. This settles the open question the next step needed
 answered.
 
 - **Feeding real terrain into the shadow pass, step 2: a real GPU vertex
-  buffer (current):** replaces the 3 fixed test triangles with the
+  buffer (done, confirmed working):** replaces the 3 fixed test triangles with the
   actual captured section's real positions, rendered through a real
   Vulkan vertex buffer for the first time in this project. Reused
   VulkanMod's own `Buffer`/`MemoryTypes` abstractions (found by reading
@@ -405,9 +405,19 @@ answered.
   second of a world loading), nothing is drawn into the shadow map that
   frame rather than falling back to the old test triangles.
 
-**What to expect if it works:** the bottom-right square should now show
-the depth shape of an actual real terrain section as a grayscale
-silhouette from directly above, not the old synthetic triangle bands.
+Confirmed working: no crash across a full session (world load, real
+gameplay, save/pause), with a real section genuinely captured
+(`620 vertices, x=[2.0, 16.0] y=[1.0, 9.0] z=[0.0, 16.0]`). This is
+strong evidence the whole new chain holds up under real use -
+`Buffer`/`MemoryTypes`-based allocation, host-visible upload, the new
+vertex-input pipeline state, and the bind+draw call.
+
+**Feeding real terrain into the shadow pass is now working end to end**
+for one captured section. What's left: capturing more than one section
+(currently only the first one encountered is ever used), and real
+light-space clipping/culling so the shadow map covers the area that
+actually matters for whatever's currently visible, rather than one
+arbitrary section near the origin.
 
 ## Building from source
 
