@@ -33,7 +33,7 @@ public final class ShadowMapViewPipeline {
     private static GraphicsPipeline pipeline;
 
     public static void draw() {
-        ShadowMapPass.ensureRendered();
+        ShadowMapPass.render();
 
         if (pipeline == null) {
             pipeline = create();

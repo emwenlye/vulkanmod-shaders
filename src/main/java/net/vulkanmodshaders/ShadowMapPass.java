@@ -4,10 +4,12 @@ import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.Vulkan;
 import net.vulkanmod.vulkan.shader.SPIRVUtils;
 import net.vulkanmod.vulkan.texture.VulkanImage;
+import org.joml.Matrix4f;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
 import java.nio.LongBuffer;
 
 import static org.lwjgl.vulkan.VK10.*;
@@ -24,13 +26,13 @@ import static org.lwjgl.vulkan.VK10.*;
  * pass/framebuffer/pipeline using raw LWJGL Vulkan calls, modeled closely on
  * MultiTargetOffscreenPass.
  *
- * Renders three triangles at three different fixed depths into the shadow map - not real scene
- * geometry yet (nothing feeds that in), and not from a real light-space transform yet (the
- * vertices are specified directly in clip space, bypassing the need for one). The point of this
- * slice is narrower: prove a depth-only attachment can be created, rendered into, and sampled
- * back correctly as a texture - matching Iris's own shadow-map usage pattern of "render depth,
- * then read it back in composite/gbuffers passes" - before building real light-direction math or
- * hooking up real terrain geometry on top of it.
+ * Renders three fixed world-space triangles (still not real scene geometry - nothing feeds that
+ * in yet) from a real, per-frame light-space transform (ShadowLight, built from the actual
+ * current sun direction) into the shadow map every frame, not just once - the light direction
+ * changes with time of day, so a one-shot render (as the first slice proved the depth-only
+ * target itself with) would go stale. The light matrix is supplied via a push constant rather
+ * than a UBO - simplest option for a single 64-byte value that changes every frame and has no
+ * other consumer yet.
  */
 public final class ShadowMapPass {
 
@@ -38,32 +40,23 @@ public final class ShadowMapPass {
     private static final int SIZE = 1024;
 
     private static VulkanImage depthImage;
-    private static boolean rendered = false;
+    private static long renderPass;
+    private static long framebuffer;
+    private static long pipelineLayout;
+    private static long pipeline;
+    private static boolean created = false;
 
     public static VulkanImage depthTexture() {
         return depthImage;
     }
 
-    public static void ensureRendered() {
-        if (rendered) {
-            return;
+    public static void render() {
+        if (!created) {
+            create();
+            created = true;
         }
-        rendered = true;
 
-        depthImage = VulkanImage.builder(SIZE, SIZE)
-                .setName("vulkanmod_shaders shadow map test")
-                .setFormat(Vulkan.getDefaultDepthFormat())
-                .setUsage(VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
-                        | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)
-                .setLinearFiltering(false)
-                .setClamp(true)
-                .createVulkanImage();
-
-        long renderPass = createRenderPass();
-        long framebuffer = createFramebuffer(renderPass);
-        long pipelineLayout = createEmptyPipelineLayout();
-        long[] shaderModules = createShaderModules();
-        long pipeline = createPipeline(renderPass, pipelineLayout, shaderModules[0], shaderModules[1]);
+        Matrix4f lightViewProjection = ShadowLight.computeViewProjection();
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkCommandBuffer commandBuffer = Renderer.getCommandBuffer();
@@ -98,6 +91,11 @@ public final class ShadowMapPass {
             vkCmdSetScissor(commandBuffer, 0, scissor);
 
             vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+
+            FloatBuffer matrixBuffer = stack.mallocFloat(16);
+            lightViewProjection.get(matrixBuffer);
+            vkCmdPushConstants(commandBuffer, pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, matrixBuffer);
+
             vkCmdDraw(commandBuffer, 9, 1, 0, 0);
 
             vkCmdEndRenderPass(commandBuffer);
@@ -106,9 +104,27 @@ public final class ShadowMapPass {
 
             Renderer.getInstance().getMainPass().rebindMainTarget();
         }
+    }
 
-        // One-time resources, deliberately not freed - same as Phase 1b, this is a proof of
-        // concept that renders exactly once per game session, not production cleanup.
+    private static void create() {
+        depthImage = VulkanImage.builder(SIZE, SIZE)
+                .setName("vulkanmod_shaders shadow map test")
+                .setFormat(Vulkan.getDefaultDepthFormat())
+                .setUsage(VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
+                        | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)
+                .setLinearFiltering(false)
+                .setClamp(true)
+                .createVulkanImage();
+
+        renderPass = createRenderPass();
+        framebuffer = createFramebuffer(renderPass);
+        pipelineLayout = createPipelineLayout();
+        long[] shaderModules = createShaderModules();
+        pipeline = createPipeline(renderPass, pipelineLayout, shaderModules[0], shaderModules[1]);
+
+        // Resources above are one-time, deliberately not freed - this is a proof of concept, not
+        // production cleanup. render() itself now runs every frame (the light direction changes
+        // with time of day), unlike Phase 1b's one-shot MRT render.
     }
 
     private static long createRenderPass() {
@@ -175,10 +191,17 @@ public final class ShadowMapPass {
         }
     }
 
-    private static long createEmptyPipelineLayout() {
+    private static long createPipelineLayout() {
         try (MemoryStack stack = MemoryStack.stackPush()) {
+            VkPushConstantRange.Buffer pushConstants = VkPushConstantRange.calloc(1, stack);
+            pushConstants.get(0)
+                    .stageFlags(VK_SHADER_STAGE_VERTEX_BIT)
+                    .offset(0)
+                    .size(64);
+
             VkPipelineLayoutCreateInfo layoutInfo = VkPipelineLayoutCreateInfo.calloc(stack);
             layoutInfo.sType(VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO);
+            layoutInfo.pPushConstantRanges(pushConstants);
 
             LongBuffer pLayout = stack.mallocLong(1);
             Vulkan.checkResult(

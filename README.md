@@ -318,9 +318,36 @@ bands of different grey, matching the prediction exactly. This proves
 the full depth-only round trip end to end - a depth-only Vulkan
 attachment created (working around VulkanMod's own gaps), rendered into
 with real depth values, and sampled back correctly as a texture by
-separate pipeline code. Still ahead for a real shadow pass: a real
-light-space transform (from actual sun/moon direction) and feeding real
-terrain geometry into it instead of synthetic test triangles.
+separate pipeline code.
+
+- **Shadow pass, real light-space transform (current):** replaced the
+  fixed clip-space triangles with a real per-frame light view-projection
+  matrix (`ShadowLight`), built from the actual current sun direction -
+  not guessed, but the exact formula vanilla's own `LevelRenderer.
+  renderSky` uses to position the sun sprite (confirmed by decompiling
+  it): `Axis.YP.rotationDegrees(-90)` then `Axis.XP.rotationDegrees(
+  level.getTimeOfDay(f) * 360)` applied to `(0, 1, 0)`. Using Mojang's
+  own `Axis` class directly (public API) instead of reimplementing the
+  rotation by hand removes any risk of getting the axis order or sign
+  convention wrong. `level.getTimeOfDay(float)` turned out to be a
+  `default` method on the `LevelTimeAccess` interface - which is why it
+  didn't show up when `javap`-dumping `Level`/`ClientLevel` directly,
+  only discovered by reading the real bytecode's method references.
+
+  The shadow map now re-renders every frame (previously once) since the
+  light direction changes with time of day; the matrix is supplied via a
+  Vulkan push constant - simplest option for one 64-byte value that
+  changes every frame with no other consumer yet. The test geometry is
+  now 3 fixed world-space triangles at 3 heights (still not real terrain
+  - nothing feeds that in yet) transformed by the real light matrix,
+  instead of raw clip-space positions.
+
+**What to expect if it works:** the bottom-right square's bands should
+look about the same as before (the test geometry and roughly-overhead
+sun angle haven't changed enough to look very different at a glance),
+but check the log for `[vulkanmod_shaders] Shadow light: timeOfDay=...
+sunDirection=(...)` lines - the direction should be a unit vector that
+changes between log lines as time passes.
 
 ## Building from source
 
