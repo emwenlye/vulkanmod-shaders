@@ -13,8 +13,14 @@ public final class BlockIdSample {
 
     private static final AtomicInteger VALUE = new AtomicInteger(Integer.MIN_VALUE);
 
-    public static void tryCapture(int id) {
-        VALUE.compareAndSet(Integer.MIN_VALUE, id);
+    /**
+     * Returns true only for the caller that actually won the race to set the sample - multiple
+     * builder threads can both pass a "has a sample been captured yet?" check before either
+     * calls this, so the boolean result (not a separate check beforehand) is the only way to
+     * know which caller's value actually stuck.
+     */
+    public static boolean tryCapture(int id) {
+        return VALUE.compareAndSet(Integer.MIN_VALUE, id);
     }
 
     public static boolean hasSample() {

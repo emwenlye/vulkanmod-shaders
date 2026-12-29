@@ -80,10 +80,12 @@ public class TerrainBufferBuilderMixin implements BlockIdHolder {
         // Readback proof: grab the very first ID actually sitting in the side buffer (not the
         // one TerrainBuilderMixin just assigned - this specifically reads back out of the array
         // endVertex() wrote into) and hand it to CornerIndicatorPipeline, which renders based on
-        // it. Only the first sample across the whole game is kept, so this fires once.
-        if (realVertices > 0 && !BlockIdSample.hasSample()) {
-            int sampledId = this.vulkanmodShaders$blockIds[0];
-            BlockIdSample.tryCapture(sampledId);
+        // it. Multiple builder threads can race here - hasSample() alone isn't enough to decide
+        // whether to log, since two threads can both see "no sample yet" before either captures
+        // one. Only log when tryCapture() itself reports winning the race, so the logged value
+        // is always the one actually in effect.
+        if (realVertices > 0 && BlockIdSample.tryCapture(this.vulkanmodShaders$blockIds[0])) {
+            int sampledId = BlockIdSample.get();
             Block block = BlockIdRegistry.blockForId(sampledId);
             LOGGER.info("[vulkanmod_shaders] Phase 3 readback sample: id {} read back from side buffer = {} (parity {} -> expect {})",
                     sampledId, block, sampledId % 2 == 0 ? "even" : "odd", sampledId % 2 == 0 ? "RED" : "BLUE");
