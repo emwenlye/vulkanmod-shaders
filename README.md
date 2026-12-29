@@ -8,7 +8,15 @@ its own classes from the outside, the same way other VulkanMod addons
 Long-term goal: BSL Shaders support. See the project plan for the full phased
 roadmap - this is genuinely multi-milestone work, not a weekend project.
 
-## Current status: Phase 2 (in-game proof)
+## Current status: Phase 3, step 1
+
+**Risk note:** Phases 0-2 only ever added new, parallel draw calls that run
+alongside VulkanMod's own rendering - nothing they did could affect normal
+rendering even if something went wrong. Phase 3 touches the actual
+per-vertex data VulkanMod uses to draw every block in every chunk, every
+frame. A mistake here could visibly break normal terrain rendering, not
+just a test overlay - which is why step 1 below is observation-only before
+anything real gets built.
 
 - **Phase 0 (done, confirmed working):** injects one extra full-screen draw
   call into VulkanMod's own render loop (`DrawUtil.blitToScreen()`), using a
@@ -35,7 +43,7 @@ roadmap - this is genuinely multi-milestone work, not a weekend project.
   `DRAWBUFFERS` directives never ask for more than 5 targets at once, even
   though the pack uses 11 distinct persistent buffers across the whole
   frame). Confirmed: five correctly-colored vertical screen stripes.
-- **Phase 2, first slice (current):** `LegacyGlslTranslator` rewrites legacy
+- **Phase 2 (done):** `LegacyGlslTranslator` rewrites legacy
   OptiFine/Iris shaderpack GLSL (`#version 120`/`130`, `attribute`/`varying`,
   fixed-function built-ins like `gl_Vertex`/`gl_MultiTexCoord0`/
   `gl_ModelViewMatrix`/`gl_ProjectionMatrix`/`ftransform()`/`gl_FragData[N]`/
@@ -77,10 +85,27 @@ roadmap - this is genuinely multi-milestone work, not a weekend project.
   against it happened in scratch files outside the repo, against the copy
   the user already owns.
 
-**What to expect if it works:** on top of Phase 1b's five vertical stripes,
-a new translucent orange triangle covering roughly half the screen
-diagonally - a shape and color distinct from everything else, confirming
-the runtime-translated shader compiled and drew correctly.
+- **Phase 3, step 1 (current):** real per-vertex shaderpack attributes
+  (`mc_Entity`, `at_tangent`, `mc_midTexCoord`) need per-vertex data VulkanMod
+  doesn't currently track. Before building anything, decompiled VulkanMod's
+  actual terrain vertex pipeline: terrain vertices are a packed 16-byte
+  struct (3x i16 position + i16 light + 2x i16 UV + i32 color, zero spare
+  bytes) with no room to extend in place - any real attribute data has to
+  live in a separate, parallel side buffer, not the existing one.
+
+  Found that `TerrainBuilder.setBlockAttributes(BlockState)` already exists
+  in VulkanMod's own source as a no-op, called once per block from
+  `BlockRenderer` - the exact hook Iris itself uses upstream for mc_Entity's
+  block-to-ID lookup. Step 1 is a minimal, purely observational Mixin into
+  that hook (dedupes by block, logs the first 20 distinct blocks seen, then
+  goes silent) confirming it actually fires with real data during normal
+  chunk building, before any real per-vertex side-buffer work gets built
+  around it. Zero behavior change to normal rendering.
+
+**What to expect if it works:** no visual change at all (this step changes
+nothing about rendering) - check the game's log for lines like
+`[vulkanmod_shaders] Phase 3 proof: setBlockAttributes fired for ...` with
+real block names, appearing while you walk around / load new chunks.
 
 ## Building from source
 
