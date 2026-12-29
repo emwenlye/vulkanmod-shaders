@@ -4,6 +4,7 @@ import net.vulkanmod.vulkan.util.DrawUtil;
 import net.vulkanmodshaders.CornerIndicatorPipeline;
 import net.vulkanmodshaders.LegacyTestPipeline;
 import net.vulkanmodshaders.MrtCompositePipeline;
+import net.vulkanmodshaders.ShadowMapViewPipeline;
 import net.vulkanmodshaders.StandardUniformsPipeline;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -28,5 +29,6 @@ public class DrawUtilMixin {
         LegacyTestPipeline.draw();
         CornerIndicatorPipeline.drawForSample();
         StandardUniformsPipeline.draw();
+        ShadowMapViewPipeline.draw();
     }
 }

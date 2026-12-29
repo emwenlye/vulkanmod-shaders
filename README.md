@@ -277,10 +277,37 @@ camera is looking.
 
 **Phase 4's scalar uniforms, vector uniforms, and camera matrices are
 all now real, verified, and confirmed working.** What's left of the
-originally-scoped phase is the shadow pass (a single depth attachment,
-fitting VulkanMod's existing single-attachment capability) and
-`renderStage` (still has no meaningful value at this mod's current
-single end-of-frame draw point).
+originally-scoped phase is the shadow pass and `renderStage`.
+
+- **Shadow pass, first slice (current):** a real surprise on
+  investigation - expected a depth-only render target to fit VulkanMod's
+  existing single-attachment capability, but decompiling `RenderPass`/
+  `Framebuffer` found neither actually supports depth-only: `RenderPass.
+  createRenderPass()` unconditionally dereferences `colorAttachmentInfo.
+  finalLayout` with no null check, and `Framebuffer.createFramebuffer()`
+  has an explicit `else { throw new IllegalStateException(); }` branch
+  for exactly this case. Built `ShadowMapPass` - a small, self-contained,
+  parallel depth-only render pass/framebuffer/pipeline using raw LWJGL
+  Vulkan calls, modeled closely on the already-proven
+  `MultiTargetOffscreenPass` pattern from Phase 1a/1b.
+
+  Deliberately narrow scope: no real scene geometry or light-space
+  transform yet - three triangles at three fixed depths, specified
+  directly in clip space, rendered into a 1024x1024 depth-only target.
+  The question this proves: can a depth-only attachment be created,
+  rendered into, and sampled back correctly as a texture at all - the
+  same "read many, write one" shape Iris itself uses for its own shadow
+  pass. `ShadowMapViewPipeline` samples it back and visualizes the raw
+  depth as grayscale in a new bottom-right test square.
+
+**What to expect if it works:** a new bottom-right test square showing
+three vertical half-triangle bands of different brightness (darker =
+closer to the near plane), with the rest of the square white (the
+cleared, untouched depth value). This is a meaningfully higher-risk
+increment than recent ones - the first entirely new raw-Vulkan render
+pass/pipeline shape since Phase 1b, working around two confirmed gaps in
+VulkanMod's own classes - so a driver-level crash is more plausible here
+than in the uniform-data work since Phase 1b.
 
 ## Building from source
 
