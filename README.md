@@ -204,10 +204,34 @@ way: real per-frame data this mod writes is genuinely reaching the shader
 through a Vulkan descriptor path it controls, not a build-time constant or
 one of VulkanMod's own tracked values.
 
-**Not yet done:** the real ~100-uniform set (this proved 2), correct
-std140 alignment for a real mixed-type struct (this test deliberately used
-only vec4-sized fields to sidestep alignment rules entirely), and the
-shadow pass.
+- **Phase 4, scaling to real uniforms (current):** expanded from 2 proof
+  values to 12 real ones matching BSL's actual usage: `frameCounter`,
+  `isEyeInWater`, `moonPhase`, `worldTime`, `frameTimeCounter`, `near`,
+  `far`, `rainStrength`, `screenBrightness`, `timeAngle`,
+  `viewWidth`/`viewHeight`, `cameraPosition`. All real, sourced from
+  Minecraft/VulkanMod state verified against the actual jar
+  (`Level.getDayTime()`/`getRainLevel`, `DimensionType.moonPhase`/
+  `timeOfDay`, `Camera.getFluidInCamera()`, `Options.
+  getEffectiveRenderDistance()`/`gamma()`). `renderStage` and the 3
+  gbuffer matrices deferred - `renderStage` has no meaningful value at
+  this mod's current single end-of-frame draw point, and the matrices
+  need real camera-matrix math, a separate unit of work.
+
+  Every field still padded to a full vec4/ivec4 (16 bytes) even where
+  only one component is real - wasteful but sidesteps std140's genuine
+  edge cases (a vec3's 16-byte alignment vs. 12-byte size, scalars
+  packing into the gap afterward) entirely, since N consecutive
+  vec4-family fields are always exactly N*16 bytes with no padding to
+  calculate by hand. A std140 mistake is a dangerous, silent failure mode
+  - wrong values reaching the shader, not a crash - not worth the risk
+  here.
+
+**What to expect if it works:** check the log every ~5 seconds for a
+`[vulkanmod_shaders] Phase 4 uniforms: ...` line, and sanity-check the
+values against known ranges (worldTime 0-24000, moonPhase 0-7,
+rainStrength/screenBrightness/timeAngle roughly 0-1, cameraPos matching
+where you actually are). The bottom-left square should still cycle
+colors, now also nudged by real time-of-day and rain.
 
 ## Building from source
 

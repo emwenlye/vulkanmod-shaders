@@ -17,13 +17,13 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Phase 4, first slice: proves a custom UBO this mod writes real per-frame data into (not one of
- * VulkanMod's own auto-populated standard uniforms) actually reaches a shader. Built via
- * Pipeline.Builder directly rather than PipelineConfig.fromJson's "ManualUBOs" JSON option -
- * tracing that path (PipelineConfig.parseManualUboNode -> Pipeline.Builder.parseUboNode's empty-
- * uniforms branch) shows it constructs a plain UBO, not an actual ManualUBO instance, so it
- * wouldn't give this mod anywhere to write data into. Constructing the ManualUBO directly and
- * adding it via Builder.addUBO(...) is the real extension point the class is for.
+ * Phase 4: proves a custom UBO this mod writes real per-frame data into (not one of VulkanMod's
+ * own auto-populated standard uniforms) actually reaches a shader. Built via Pipeline.Builder
+ * directly rather than PipelineConfig.fromJson's "ManualUBOs" JSON option - tracing that path
+ * (PipelineConfig.parseManualUboNode -> Pipeline.Builder.parseUboNode's empty-uniforms branch)
+ * shows it constructs a plain UBO, not an actual ManualUBO instance, so it wouldn't give this mod
+ * anywhere to write data into. Constructing the ManualUBO directly and adding it via
+ * Builder.addUBO(...) is the real extension point the class is for.
  */
 public final class StandardUniformsPipeline {
 
