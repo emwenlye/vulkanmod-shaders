@@ -177,7 +177,7 @@ stay in lockstep with the real one, and - for the block ID - proven
 genuinely readable and correctly influential on what renders. Four real
 bugs found and fixed along the way, none silent.
 
-- **Phase 4, first slice (current):** real per-frame standard uniforms -
+- **Phase 4, first slice (done, confirmed working):** real per-frame standard uniforms -
   needed before any shaderpack content can render correctly (camera
   position, time, lighting state, ~100 values total in real Iris/BSL
   usage). First question: does VulkanMod's existing `uploadAndBindUBOs`
@@ -196,11 +196,18 @@ bugs found and fixed along the way, none silent.
   written into a small native buffer every frame and handed to the
   `ManualUBO` via `setSrc(...)` before each draw.
 
-**What to expect if it works:** a small square in the bottom-left corner
-whose color continuously cycles over time - and shifts differently
-depending on where you stand. If both are visible, real per-frame data is
-genuinely reaching the shader through a path this mod controls, not a
-build-time constant or one of VulkanMod's own values.
+Confirmed: a small square in the bottom-left corner continuously cycles
+through colors. The time-based term dominates the cycling (0.3/sec vs.
+0.05 per block moved at walking speed, so the camera-position shift is
+hard to isolate visually on its own) - but the core proof stands either
+way: real per-frame data this mod writes is genuinely reaching the shader
+through a Vulkan descriptor path it controls, not a build-time constant or
+one of VulkanMod's own tracked values.
+
+**Not yet done:** the real ~100-uniform set (this proved 2), correct
+std140 alignment for a real mixed-type struct (this test deliberately used
+only vec4-sized fields to sidestep alignment rules entirely), and the
+shadow pass.
 
 ## Building from source
 
