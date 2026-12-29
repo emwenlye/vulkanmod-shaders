@@ -204,7 +204,7 @@ way: real per-frame data this mod writes is genuinely reaching the shader
 through a Vulkan descriptor path it controls, not a build-time constant or
 one of VulkanMod's own tracked values.
 
-- **Phase 4, scaling to real uniforms (current):** expanded from 2 proof
+- **Phase 4, scaling to real uniforms (done, confirmed working):** expanded from 2 proof
   values to 12 real ones matching BSL's actual usage: `frameCounter`,
   `isEyeInWater`, `moonPhase`, `worldTime`, `frameTimeCounter`, `near`,
   `far`, `rainStrength`, `screenBrightness`, `timeAngle`,
@@ -226,12 +226,17 @@ one of VulkanMod's own tracked values.
   - wrong values reaching the shader, not a crash - not worth the risk
   here.
 
-**What to expect if it works:** check the log every ~5 seconds for a
-`[vulkanmod_shaders] Phase 4 uniforms: ...` line, and sanity-check the
-values against known ranges (worldTime 0-24000, moonPhase 0-7,
-rainStrength/screenBrightness/timeAngle roughly 0-1, cameraPos matching
-where you actually are). The bottom-left square should still cycle
-colors, now also nudged by real time-of-day and rain.
+Confirmed with unusually strong evidence - not just plausible ranges but
+exact cross-checks against *other, independent* parts of the same log:
+`far=192.0` matched the actual render distance exactly (12 chunks x 16
+blocks); `viewSize=(854.0, 480.0)` matched the window size the launcher
+itself reported; `cameraPos` matched the player's logged spawn position
+from the server to the same decimals; `timeAngle=0.93` at
+`worldTime=3746` is consistent with Mojang's actual celestial-angle
+formula applied by hand. `frameCounter` advanced ~300 every ~5 seconds
+(~60fps, correct) across three log lines. Four independent, exact
+cross-checks all lining up - this isn't just "didn't crash," it's "the
+actual numbers are right."
 
 ## Building from source
 
