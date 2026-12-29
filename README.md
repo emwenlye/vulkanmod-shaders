@@ -150,6 +150,29 @@ anything real gets built.
   data, the side buffer stays in sync with itself, and it's genuinely
   readable by other code and correctly influences what renders. Three
   real bugs found and fixed along the way, none silent.
+- **Phase 3, mc_midTexCoord/at_tangent (current):** the remaining
+  per-vertex shaderpack attributes. `BlockRenderer.bufferQuad` receives a
+  quad's 4 raw corner positions/UVs directly as parameters before its own
+  loop emits them - both attributes compute entirely from that, with zero
+  need to touch the loop itself. `mc_midTexCoord` is the average of the 4
+  corner UVs (identical to Iris's own (min+max)/2 for an axis-aligned
+  quad); `at_tangent` is the standard tangent-basis formula from two edge
+  vectors and their UV deltas, with a degenerate-UV fallback to avoid
+  NaN/Infinity from a near-zero denominator. Pushed onto the side buffer
+  through a new `QuadAttributeHolder` duck interface, using the same
+  per-vertex array + `endVertex()` hook the block ID already proved.
+
+  Different verification than the block ID needed: that only had to prove
+  the *plumbing* works (already settled). This is real new math, so what
+  matters is numerical sanity - the first 10 samples get checked for
+  NaN/Infinity rather than silently let through.
+
+**What to expect if it works:** still no visual change - this phase has no
+new consumer test (the block-ID readback already proved the mechanism
+generically; re-proving it for two more values doesn't add new coverage).
+Check the log for `[vulkanmod_shaders] Phase 3 quad attributes OK:
+midTexCoord=(...) tangent=(...)` lines with plausible-looking finite
+numbers, and that there are no `NOT FINITE` lines instead.
 
 ## Building from source
 

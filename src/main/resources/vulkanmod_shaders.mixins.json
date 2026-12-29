@@ -4,6 +4,7 @@
   "package": "net.vulkanmodshaders.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "BlockRendererMixin",
     "DrawUtilMixin",
     "TerrainBuilderMixin",
     "TerrainBufferBuilderMixin"

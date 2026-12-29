@@ -5,6 +5,7 @@ import net.vulkanmod.render.vertex.TerrainBufferBuilder;
 import net.vulkanmodshaders.BlockIdHolder;
 import net.vulkanmodshaders.BlockIdRegistry;
 import net.vulkanmodshaders.BlockIdSample;
+import net.vulkanmodshaders.QuadAttributeHolder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.Mixin;
@@ -16,29 +17,39 @@ import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Phase 3, step 2: a parallel, plain-Java side buffer of per-vertex block IDs, kept in lockstep
- * with TerrainBufferBuilder's own native-memory vertex buffer. Deliberately NOT raw native
- * memory like the real buffer - there's no Vulkan-side consumer for this data yet (nothing
- * draws terrain with a shaderpack's own pipeline today), so a plain growable int[] is both
- * simpler and categorically safer than hand-rolling malloc/realloc/free bookkeeping for
- * something that isn't being handed to the GPU yet. Switching to native memory is Phase 4's
- * problem, once there's an actual upload path that needs a raw pointer.
+ * Phase 3: a parallel, plain-Java side buffer of per-vertex shaderpack attributes (mc_Entity's
+ * block ID, mc_midTexCoord, at_tangent), kept in lockstep with TerrainBufferBuilder's own
+ * native-memory vertex buffer. Deliberately NOT raw native memory like the real buffer - there's
+ * no Vulkan-side consumer for this data yet (nothing draws terrain with a shaderpack's own
+ * pipeline today), so plain growable arrays are both simpler and categorically safer than
+ * hand-rolling malloc/realloc/free bookkeeping for something that isn't being handed to the GPU
+ * yet. Switching to native memory is Phase 4's problem, once there's an actual upload path that
+ * needs a raw pointer.
  *
  * endVertex() is the one place that already exists in the real class for every vertex emission
  * path (both the vertex(...) convenience method and the method_22912-start/method_1336-color/
  * etc.-based builder-pattern flow call it) - injecting there, after the real vertex count has
- * already advanced, keeps this array's size exactly one entry per real vertex without touching
+ * already advanced, keeps these arrays' sizes exactly one entry per real vertex without touching
  * any of the real vertex-writing logic itself.
  */
 @Mixin(value = TerrainBufferBuilder.class, remap = false)
-public class TerrainBufferBuilderMixin implements BlockIdHolder {
+public class TerrainBufferBuilderMixin implements BlockIdHolder, QuadAttributeHolder {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("vulkanmod-shaders");
     private static final AtomicInteger MISMATCH_LOGS = new AtomicInteger();
     private static final AtomicInteger OK_LOGS = new AtomicInteger();
+    private static final AtomicInteger VERIFY_LOGS = new AtomicInteger();
 
     private int vulkanmodShaders$currentBlockId = -1;
     private int[] vulkanmodShaders$blockIds = new int[64];
+
+    private float vulkanmodShaders$currentMidU, vulkanmodShaders$currentMidV;
+    private float[] vulkanmodShaders$midTexCoords = new float[128];
+
+    private float vulkanmodShaders$currentTanX, vulkanmodShaders$currentTanY,
+            vulkanmodShaders$currentTanZ, vulkanmodShaders$currentTanW;
+    private float[] vulkanmodShaders$tangents = new float[256];
+
     private int vulkanmodShaders$size = 0;
 
     @Override
@@ -46,13 +57,39 @@ public class TerrainBufferBuilderMixin implements BlockIdHolder {
         this.vulkanmodShaders$currentBlockId = id;
     }
 
+    @Override
+    public void vulkanmodShaders$setCurrentMidTexCoord(float u, float v) {
+        this.vulkanmodShaders$currentMidU = u;
+        this.vulkanmodShaders$currentMidV = v;
+    }
+
+    @Override
+    public void vulkanmodShaders$setCurrentTangent(float x, float y, float z, float w) {
+        this.vulkanmodShaders$currentTanX = x;
+        this.vulkanmodShaders$currentTanY = y;
+        this.vulkanmodShaders$currentTanZ = z;
+        this.vulkanmodShaders$currentTanW = w;
+    }
+
     @Inject(method = "endVertex", at = @At("TAIL"))
-    private void vulkanmodShaders$recordBlockId(CallbackInfo ci) {
+    private void vulkanmodShaders$recordAttributes(CallbackInfo ci) {
         if (this.vulkanmodShaders$size == this.vulkanmodShaders$blockIds.length) {
             this.vulkanmodShaders$blockIds =
                     Arrays.copyOf(this.vulkanmodShaders$blockIds, this.vulkanmodShaders$blockIds.length * 2);
+            this.vulkanmodShaders$midTexCoords =
+                    Arrays.copyOf(this.vulkanmodShaders$midTexCoords, this.vulkanmodShaders$midTexCoords.length * 2);
+            this.vulkanmodShaders$tangents =
+                    Arrays.copyOf(this.vulkanmodShaders$tangents, this.vulkanmodShaders$tangents.length * 2);
         }
-        this.vulkanmodShaders$blockIds[this.vulkanmodShaders$size++] = this.vulkanmodShaders$currentBlockId;
+        int i = this.vulkanmodShaders$size;
+        this.vulkanmodShaders$blockIds[i] = this.vulkanmodShaders$currentBlockId;
+        this.vulkanmodShaders$midTexCoords[i * 2] = this.vulkanmodShaders$currentMidU;
+        this.vulkanmodShaders$midTexCoords[i * 2 + 1] = this.vulkanmodShaders$currentMidV;
+        this.vulkanmodShaders$tangents[i * 4] = this.vulkanmodShaders$currentTanX;
+        this.vulkanmodShaders$tangents[i * 4 + 1] = this.vulkanmodShaders$currentTanY;
+        this.vulkanmodShaders$tangents[i * 4 + 2] = this.vulkanmodShaders$currentTanZ;
+        this.vulkanmodShaders$tangents[i * 4 + 3] = this.vulkanmodShaders$currentTanW;
+        this.vulkanmodShaders$size = i + 1;
     }
 
     @Inject(method = "clear", at = @At("TAIL"))
@@ -89,6 +126,28 @@ public class TerrainBufferBuilderMixin implements BlockIdHolder {
             Block block = BlockIdRegistry.blockForId(sampledId);
             LOGGER.info("[vulkanmod_shaders] Phase 3 readback sample: id {} read back from side buffer = {} (parity {} -> expect {})",
                     sampledId, block, sampledId % 2 == 0 ? "even" : "odd", sampledId % 2 == 0 ? "RED" : "BLUE");
+        }
+
+        // mc_midTexCoord/at_tangent are new math (UV averaging, tangent-basis computation from
+        // quad edges), unlike the block ID (which only proved the plumbing). The thing actually
+        // worth checking here is numerical sanity - a degenerate quad (zero UV area) feeding the
+        // tangent formula's division would be the way this breaks silently.
+        if (realVertices > 0 && VERIFY_LOGS.getAndIncrement() < 10) {
+            float midU = this.vulkanmodShaders$midTexCoords[0];
+            float midV = this.vulkanmodShaders$midTexCoords[1];
+            float tx = this.vulkanmodShaders$tangents[0];
+            float ty = this.vulkanmodShaders$tangents[1];
+            float tz = this.vulkanmodShaders$tangents[2];
+            float tw = this.vulkanmodShaders$tangents[3];
+            boolean finite = Float.isFinite(midU) && Float.isFinite(midV) && Float.isFinite(tx)
+                    && Float.isFinite(ty) && Float.isFinite(tz) && Float.isFinite(tw);
+            if (finite) {
+                LOGGER.info("[vulkanmod_shaders] Phase 3 quad attributes OK: midTexCoord=({}, {}) tangent=({}, {}, {}, {})",
+                        midU, midV, tx, ty, tz, tw);
+            } else {
+                LOGGER.warn("[vulkanmod_shaders] Phase 3 quad attributes NOT FINITE: midTexCoord=({}, {}) tangent=({}, {}, {}, {})",
+                        midU, midV, tx, ty, tz, tw);
+            }
         }
     }
 }
