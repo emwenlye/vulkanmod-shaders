@@ -8,23 +8,36 @@ its own classes from the outside, the same way other VulkanMod addons
 Long-term goal: BSL Shaders support. See the project plan for the full phased
 roadmap - this is genuinely multi-milestone work, not a weekend project.
 
-## Current status: Phase 0
+## Current status: Phase 1a
 
-Proves the architecture works at all: injects one extra full-screen draw call
-into VulkanMod's own render loop (`DrawUtil.blitToScreen()`, right before the
-frame's render pass closes), using a brand new Vulkan graphics pipeline built
-entirely from this mod's own bundled shader (`assets/vulkanmod_shaders/shaders/tint`),
-via the same `Pipeline.Builder`/`PipelineConfig` classes VulkanMod uses
-internally for its own pipelines.
+- **Phase 0 (done, confirmed working):** injects one extra full-screen draw
+  call into VulkanMod's own render loop (`DrawUtil.blitToScreen()`), using a
+  brand new Vulkan graphics pipeline built from this mod's own bundled shader
+  via the same `Pipeline.Builder`/`PipelineConfig` classes VulkanMod uses
+  internally. Proved a custom pipeline from this mod really executes inside
+  VulkanMod's frame (whole screen tinted magenta).
+- **Phase 1a (current):** proves real multi-render-target (MRT) support -
+  something VulkanMod's own `RenderPass`/`GraphicsPipeline`/`Framebuffer`
+  classes cannot do today (confirmed by decompiling the actual installed jar:
+  `RenderPass` and `GraphicsPipeline` both hardcode exactly one color
+  attachment at the Vulkan struct level, and `Framebuffer.Builder` explicitly
+  rejects more than one). `MultiTargetOffscreenPass` is a small, self-contained,
+  parallel render pass/framebuffer/pipeline implementation (raw LWJGL Vulkan
+  calls, modeled on VulkanMod's own code but generalized to N attachments) that
+  renders two distinct colors to two separate attachments in a single draw
+  call. `MrtCompositePipeline` then composites both back onto the screen using
+  VulkanMod's existing (perfectly adequate for single-output, multi-input)
+  pipeline machinery - no custom code needed for that half.
 
-**What to expect if it works:** the whole screen (title screen and in-game,
-anything VulkanMod renders) gets an obvious translucent magenta tint. That's
-the point - it's not meant to look good, it's meant to be unmistakable proof
-that a custom pipeline from this mod is actually executing inside VulkanMod's
-frame.
+**What to expect if it works:** the left half of the screen tinted red, the
+right half tinted green, both translucent over whatever VulkanMod is normally
+rendering. That's proof the two attachments actually received distinct data
+from one draw call - the real precondition for eventually running BSL's
+G-buffer passes, which need up to ~5 simultaneous targets.
 
-**What this does NOT yet do:** anything shader-pack related. No multi-render-target
-support, no BSL compatibility, no vertex attribute extensions. That's Phase 1+.
+**What this does NOT yet do:** BSL compatibility, legacy-GLSL (`#version 120`)
+translation, the extra per-vertex attributes (`mc_Entity`, `at_tangent`, ...)
+shaderpacks expect, or a shadow pass. Those are later phases.
 
 ## Building from source
 

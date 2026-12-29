@@ -10,6 +10,7 @@ import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.shader.Pipeline;
 import net.vulkanmod.vulkan.shader.PipelineConfig;
 import net.vulkanmod.vulkan.shader.SPIRVUtils;
+import net.vulkanmod.vulkan.texture.VTextureSelector;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.vulkan.VK11;
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -19,21 +20,27 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Phase 0 proof of concept: a brand new Vulkan graphics pipeline, built entirely from this
- * mod's own resources via VulkanMod's own Pipeline.Builder/PipelineConfig (the same classes
- * VulkanMod uses internally for its "basic" pipelines - see PipelineManager in its source),
- * drawn as one extra full-screen pass. No VulkanMod source is modified.
+ * The "read many, write one" half of Phase 1a: composites MultiTargetOffscreenPass's two
+ * textures onto the main screen. Unlike the offscreen pass, this only writes ONE color
+ * attachment (the main framebuffer), which is exactly what VulkanMod's existing
+ * Pipeline.Builder/PipelineConfig/GraphicsPipeline already supports fully - no custom Vulkan
+ * code needed here, same approach as Phase 0's TintPipeline.
  */
-public final class TintPipeline {
+public final class MrtCompositePipeline {
 
-    private static final String SHADER_DIR = "/assets/vulkanmod_shaders/shaders/tint/tint";
+    private static final String SHADER_DIR = "/assets/vulkanmod_shaders/shaders/mrt_composite/mrt_composite";
 
     private static GraphicsPipeline pipeline;
 
     public static void draw() {
+        MultiTargetOffscreenPass.ensureRendered();
+
         if (pipeline == null) {
             pipeline = create();
         }
+
+        VTextureSelector.bindTexture(0, MultiTargetOffscreenPass.colorA());
+        VTextureSelector.bindTexture(1, MultiTargetOffscreenPass.colorB());
 
         VRenderSystem.disableCull();
         VRenderSystem.setPrimitiveTopologyGL(GL11.GL_TRIANGLES);
@@ -53,10 +60,10 @@ public final class TintPipeline {
     }
 
     private static GraphicsPipeline create() {
-        Pipeline.Builder builder = new Pipeline.Builder(CustomVertexFormat.NONE, "vulkanmod_shaders_tint");
+        Pipeline.Builder builder = new Pipeline.Builder(CustomVertexFormat.NONE, "vulkanmod_shaders_mrt_composite");
 
         JsonObject config = readJson(SHADER_DIR + ".json");
-        PipelineConfig pipelineConfig = PipelineConfig.fromJson("tint", config);
+        PipelineConfig pipelineConfig = PipelineConfig.fromJson("mrt_composite", config);
         builder.applyConfig(pipelineConfig);
 
         builder.setShaderSrc(SPIRVUtils.ShaderKind.VERTEX_SHADER, readText(SHADER_DIR + ".vsh"));
@@ -66,7 +73,7 @@ public final class TintPipeline {
     }
 
     private static String readText(String path) {
-        try (InputStream in = TintPipeline.class.getResourceAsStream(path)) {
+        try (InputStream in = MrtCompositePipeline.class.getResourceAsStream(path)) {
             if (in == null) {
                 throw new IllegalStateException("Missing bundled resource: " + path);
             }
@@ -80,5 +87,5 @@ public final class TintPipeline {
         return JsonParser.parseString(readText(path)).getAsJsonObject();
     }
 
-    private TintPipeline() {}
+    private MrtCompositePipeline() {}
 }
