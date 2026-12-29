@@ -1,0 +1,8 @@
+.gradle/
+build/
+out/
+*.class
+
+# Compile-time reference copy of VulkanMod - not redistributed, not committed.
+# See README for how to place it here yourself.
+libs/*.jar

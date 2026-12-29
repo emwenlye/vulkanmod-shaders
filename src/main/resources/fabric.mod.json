@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "vulkanmod_shaders",
+  "version": "${version}",
+  "name": "VulkanMod Shaders (Phase 0)",
+  "description": "Companion mod adding shader-pack support alongside VulkanMod. Phase 0: proves a custom Vulkan pipeline can be injected into VulkanMod's render loop from an external mod.",
+  "authors": [],
+  "contact": {},
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {},
+  "mixins": [
+    "vulkanmod_shaders.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "1.21.1",
+    "vulkanmod": "*"
+  }
+}
