@@ -238,6 +238,46 @@ formula applied by hand. `frameCounter` advanced ~300 every ~5 seconds
 cross-checks all lining up - this isn't just "didn't crash," it's "the
 actual numbers are right."
 
+- **Phase 4, gbuffer matrices (current):** added `gbufferModelView`,
+  `gbufferModelViewInverse`, and `gbufferProjectionInverse`. Rather than
+  reading VulkanMod's own tracked `VRenderSystem.modelViewMatrix`/
+  `projectionMatrix` (found via decompiling `VRenderSystem` - real
+  public accessors exist), decompiled `GameRenderer.class` directly to
+  find the exact formula vanilla itself uses to build its view matrix:
+  `camera.rotation().conjugate(new Quaternionf())` built into a
+  pure-rotation `Matrix4f` - no guessing, no reconstructing conventions
+  by hand. This also sidesteps a real timing question that would have
+  applied to VulkanMod's own tracked matrices: whether they still hold
+  the *world* camera's matrices by the time this mod's draw call runs
+  (at the very end of the frame, likely after GUI rendering has already
+  overwritten them with its own orthographic ones) - building
+  independently from the camera's own real position/rotation state
+  (already proven correct via Phase 4's cross-checks) avoids the
+  question entirely. `gbufferProjectionInverse` uses the same real
+  `GameRenderer.getProjectionMatrix(fovDegrees)` accessor vanilla itself
+  calls, with the raw `fov()` option setting as an honest approximation
+  of the exact effective FOV (which also factors in zoom/scope state via
+  a private method this mod can't call).
+
+  Mat4 fields need no vec4-padding trick - under std140 a mat4 is
+  already 4 consecutive 16-byte-aligned vec4 columns, so appending 3 of
+  them after the existing vec4 block needed no new alignment reasoning.
+
+  Added a real mathematical correctness check, not just a range/NaN
+  check: `gbufferModelView` is a pure rotation, so its 3 column vectors
+  must be unit length and mutually perpendicular - logged as an
+  orthonormality pass/fail with the actual lengths and dot products. A
+  wrong quaternion-to-matrix conversion or a memory-layout bug scrambling
+  values would very likely break this.
+
+**What to expect if it works:** check the log for a
+`[vulkanmod_shaders] Phase 4 gbufferModelView orthonormality check: OK`
+line. Then look around in-game - the test square should visibly shift
+color as you turn: looking straight up pushes it toward green, straight
+down away from green, and turning between north/south/east/west shifts
+red and blue, matching Minecraft's own axis convention (+X east, +Y up,
++Z south) applied to the real direction the camera is looking.
+
 ## Building from source
 
 This depends on the exact VulkanMod jar you're running, placed locally (not

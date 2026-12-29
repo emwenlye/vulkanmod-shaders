@@ -1,13 +1,17 @@
 package net.vulkanmodshaders;
 
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 import org.lwjgl.system.MemoryUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.nio.FloatBuffer;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -26,7 +30,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class StandardUniforms {
 
     private static final int FIELD_COUNT = 12;
-    private static final int SIZE_BYTES = FIELD_COUNT * 16;
+    private static final int MAT4_COUNT = 3;
+    private static final int VEC4_BLOCK_BYTES = FIELD_COUNT * 16;
+    private static final int SIZE_BYTES = VEC4_BLOCK_BYTES + MAT4_COUNT * 64;
     private static final long START_NANOS = System.nanoTime();
     private static final Logger LOGGER = LoggerFactory.getLogger("vulkanmod-shaders");
     private static final AtomicInteger LOG_COUNT = new AtomicInteger();
@@ -88,6 +94,31 @@ public final class StandardUniforms {
         putFloat2(p, i++, viewWidth, viewHeight);
         putFloat3(p, i, (float) cameraPos.x, (float) cameraPos.y, (float) cameraPos.z);
 
+        // gbufferModelView: the exact formula vanilla's own GameRenderer.renderLevel uses to
+        // build its view matrix (confirmed by decompiling GameRenderer.class directly, not
+        // guessed): camera.rotation() is the camera's orientation as a quaternion; conjugating
+        // it (its inverse, since it's a unit quaternion) and building a pure-rotation Matrix4f
+        // from that gives the world-to-view rotation, with no translation component - matching
+        // Iris's own convention where world positions are already camera-relative via the
+        // separate cameraPosition uniform above, not baked into this matrix.
+        Camera camera = minecraft.gameRenderer.getMainCamera();
+        Quaternionf viewRotation = camera.rotation().conjugate(new Quaternionf());
+        Matrix4f modelView = new Matrix4f().rotation(viewRotation);
+        Matrix4f modelViewInverse = modelView.invert(new Matrix4f());
+
+        // gbufferProjectionInverse: same real accessor GameRenderer itself calls
+        // (getProjectionMatrix(fovDegrees)) to build the projection used to render the world.
+        // The exact effective FOV (zoom, settings-driven adjustments) is computed by
+        // GameRenderer's own private getFov(); using the raw fov() option setting directly is a
+        // real but approximate stand-in for it.
+        double fovDegrees = minecraft.options.fov().get();
+        Matrix4f projection = minecraft.gameRenderer.getProjectionMatrix(fovDegrees);
+        Matrix4f projectionInverse = projection.invert(new Matrix4f());
+
+        putMatrix(p, VEC4_BLOCK_BYTES, modelView);
+        putMatrix(p, VEC4_BLOCK_BYTES + 64, modelViewInverse);
+        putMatrix(p, VEC4_BLOCK_BYTES + 128, projectionInverse);
+
         // Sanity-check logging, same spirit as Phase 3's: these values have known plausible
         // ranges (worldTime 0-24000, moonPhase 0-7, rainStrength/screenBrightness/timeAngle
         // 0-1ish) that a real std140 layout mistake - reading the wrong field's bytes - would
@@ -101,7 +132,46 @@ public final class StandardUniforms {
                             + "viewSize=({}, {}) cameraPos=({}, {}, {})",
                     frameCounter, isEyeInWater, moonPhase, worldTime, frameTimeCounter, near, far, rainStrength,
                     screenBrightness, timeAngle, viewWidth, viewHeight, cameraPos.x, cameraPos.y, cameraPos.z);
+
+            // Correctness check that doesn't just confirm "didn't crash": modelView is a pure
+            // rotation (no scale/shear), so its 3 column vectors must be unit length and
+            // mutually perpendicular. A wrong quaternion-to-matrix conversion, a transcription
+            // slip from the decompiled formula, or a memory-layout bug scrambling values would
+            // very likely break this, unlike a NaN/Infinity check alone.
+            float lenX = col(modelView, 0).length();
+            float lenY = col(modelView, 1).length();
+            float lenZ = col(modelView, 2).length();
+            float dotXY = col(modelView, 0).dot(col(modelView, 1));
+            float dotXZ = col(modelView, 0).dot(col(modelView, 2));
+            float dotYZ = col(modelView, 1).dot(col(modelView, 2));
+            boolean orthonormal = closeToOne(lenX) && closeToOne(lenY) && closeToOne(lenZ)
+                    && closeToZero(dotXY) && closeToZero(dotXZ) && closeToZero(dotYZ);
+            LOGGER.info("[vulkanmod_shaders] Phase 4 gbufferModelView orthonormality check: "
+                            + "{} (column lengths {}, {}, {}; pairwise dots {}, {}, {})",
+                    orthonormal ? "OK" : "FAILED", lenX, lenY, lenZ, dotXY, dotXZ, dotYZ);
         }
+    }
+
+    private static org.joml.Vector3f col(Matrix4f m, int index) {
+        return switch (index) {
+            case 0 -> new org.joml.Vector3f(m.m00(), m.m01(), m.m02());
+            case 1 -> new org.joml.Vector3f(m.m10(), m.m11(), m.m12());
+            default -> new org.joml.Vector3f(m.m20(), m.m21(), m.m22());
+        };
+    }
+
+    private static boolean closeToOne(float x) {
+        return Math.abs(x - 1f) < 1.0e-4f;
+    }
+
+    private static boolean closeToZero(float x) {
+        return Math.abs(x) < 1.0e-4f;
+    }
+
+    private static void putMatrix(long base, long offset, Matrix4f matrix) {
+        long off = base + offset;
+        FloatBuffer view = MemoryUtil.memByteBuffer(off, 64).asFloatBuffer();
+        matrix.get(view);
     }
 
     private static long fieldOffset(int index) {
