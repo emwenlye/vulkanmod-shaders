@@ -85,27 +85,41 @@ anything real gets built.
   against it happened in scratch files outside the repo, against the copy
   the user already owns.
 
-- **Phase 3, step 1 (current):** real per-vertex shaderpack attributes
-  (`mc_Entity`, `at_tangent`, `mc_midTexCoord`) need per-vertex data VulkanMod
-  doesn't currently track. Before building anything, decompiled VulkanMod's
-  actual terrain vertex pipeline: terrain vertices are a packed 16-byte
-  struct (3x i16 position + i16 light + 2x i16 UV + i32 color, zero spare
-  bytes) with no room to extend in place - any real attribute data has to
-  live in a separate, parallel side buffer, not the existing one.
+- **Phase 3, step 1 (done, confirmed working):** real per-vertex
+  shaderpack attributes (`mc_Entity`, `at_tangent`, `mc_midTexCoord`) need
+  per-vertex data VulkanMod doesn't currently track. Before building
+  anything, decompiled VulkanMod's actual terrain vertex pipeline: terrain
+  vertices are a packed 16-byte struct (3x i16 position + i16 light + 2x
+  i16 UV + i32 color, zero spare bytes) with no room to extend in place -
+  any real attribute data has to live in a separate, parallel side buffer.
 
-  Found that `TerrainBuilder.setBlockAttributes(BlockState)` already exists
-  in VulkanMod's own source as a no-op, called once per block from
-  `BlockRenderer` - the exact hook Iris itself uses upstream for mc_Entity's
-  block-to-ID lookup. Step 1 is a minimal, purely observational Mixin into
-  that hook (dedupes by block, logs the first 20 distinct blocks seen, then
-  goes silent) confirming it actually fires with real data during normal
-  chunk building, before any real per-vertex side-buffer work gets built
-  around it. Zero behavior change to normal rendering.
+  Found that `TerrainBuilder.setBlockAttributes(BlockState)` already
+  exists in VulkanMod's own source as a no-op, called once per block from
+  `BlockRenderer` - the exact hook Iris itself uses upstream for
+  mc_Entity's block-to-ID lookup. Step 1's minimal, purely observational
+  Mixin confirmed it fires with real `BlockState`s (stone, dirt,
+  oak_log/oak_leaves variants, ...) across multiple concurrent builder
+  threads, no crash, before building anything real around it.
+- **Phase 3, step 2 (current):** the real per-vertex side buffer.
+  `setBlockAttributes` now assigns a placeholder ID per *Block* (not full
+  `BlockState` - oak_log's axis variants and oak_leaves' distance variants
+  collapse to one ID each, matching Iris's own mc_Entity convention) and
+  pushes it to all of that section's buffer builders via a small duck
+  interface (`BlockIdHolder`). Each `TerrainBufferBuilder` keeps a **plain
+  Java `int[]`**, not native memory - deliberately, since nothing consumes
+  this via Vulkan yet, and a managed array is categorically safer than
+  hand-rolling malloc/realloc/free bookkeeping for data that isn't being
+  handed to the GPU. Kept in lockstep by hooking `endVertex()` (the one
+  place every vertex-emission path already funnels through) and `clear()`.
 
-**What to expect if it works:** no visual change at all (this step changes
-nothing about rendering) - check the game's log for lines like
-`[vulkanmod_shaders] Phase 3 proof: setBlockAttributes fired for ...` with
-real block names, appearing while you walk around / load new chunks.
+  Added temporary, capped verification: on `end()`, logs whether the side
+  array's vertex count actually matches the real buffer's - confirmation
+  if so, a warning if not, capped at 10 either way.
+
+**What to expect if it works:** still no visual change (nothing draws with
+this data yet). Check the log for `[vulkanmod_shaders] Phase 3 side buffer
+OK: N vertices, IDs in sync` lines while walking around / loading new
+chunks - and that there are no `MISMATCH` lines instead.
 
 ## Building from source
 

@@ -5,7 +5,8 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "DrawUtilMixin",
-    "TerrainBuilderMixin"
+    "TerrainBuilderMixin",
+    "TerrainBufferBuilderMixin"
   ],
   "injectors": {
     "defaultRequire": 1
