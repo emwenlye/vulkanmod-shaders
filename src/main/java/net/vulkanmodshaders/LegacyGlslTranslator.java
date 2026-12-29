@@ -51,6 +51,8 @@ public final class LegacyGlslTranslator {
             new Placeholder("\\bgl_TextureMatrix\\s*\\[\\s*0\\s*\\]", "uniform mat4 vmsTextureMatrix0;"),
             new Placeholder("\\bgl_TextureMatrix\\s*\\[\\s*1\\s*\\]", "uniform mat4 vmsTextureMatrix1;"),
             new Placeholder("\\bgl_NormalMatrix\\b", "uniform mat3 vmsNormalMatrix;"),
+            new Placeholder("\\bgl_ModelViewMatrix\\b", "uniform mat4 vmsModelViewMatrix;"),
+            new Placeholder("\\bgl_ProjectionMatrix\\b", "uniform mat4 vmsProjectionMatrix;"),
             new Placeholder("\\bftransform\\s*\\(", "uniform mat4 vmsModelViewProjectionMatrix;"));
 
     private static final List<Placeholder> FRAGMENT_PLACEHOLDERS;
@@ -60,6 +62,9 @@ public final class LegacyGlslTranslator {
             fragData.add(new Placeholder("\\bgl_FragData\\s*\\[\\s*" + i + "\\s*\\]",
                     "layout(location = " + i + ") out vec4 vmsFragData" + i + ";"));
         }
+        // gl_FragColor is the legacy single-output equivalent of gl_FragData[0] - a shader
+        // uses one convention or the other, never both, so sharing location 0 is safe.
+        fragData.add(new Placeholder("\\bgl_FragColor\\b", "layout(location = 0) out vec4 vmsFragColor;"));
         FRAGMENT_PLACEHOLDERS = List.copyOf(fragData);
     }
 
@@ -88,7 +93,12 @@ public final class LegacyGlslTranslator {
 
         String s = source;
 
-        s = s.replaceAll("#version\\s+120\\b", "#version 450");
+        // Matches any pre-150 (compatibility-profile) version directive, with or without a
+        // trailing profile keyword (e.g. "#version 130" or "#version 430 compatibility") - BSL
+        // alone uses both 120 and 130 across its own files. Must not let \s span newlines here
+        // (the default for Pattern) - it previously ate the next line's first token as if it
+        // were a profile keyword.
+        s = s.replaceAll("(?m)^#version[ \\t]+1[0-4][0-9](?:[ \\t]+\\w+)?[ \\t]*$", "#version 450");
 
         if (stage == Stage.VERTEX) {
             s = word("attribute").matcher(s).replaceAll("in");
@@ -100,6 +110,8 @@ public final class LegacyGlslTranslator {
         s = word("gl_MultiTexCoord0").matcher(s).replaceAll("vmsMultiTexCoord0");
         s = word("gl_MultiTexCoord1").matcher(s).replaceAll("vmsMultiTexCoord1");
         s = word("gl_NormalMatrix").matcher(s).replaceAll("vmsNormalMatrix");
+        s = word("gl_ModelViewMatrix").matcher(s).replaceAll("vmsModelViewMatrix");
+        s = word("gl_ProjectionMatrix").matcher(s).replaceAll("vmsProjectionMatrix");
         s = word("gl_Normal").matcher(s).replaceAll("vmsNormal");
         s = word("gl_Color").matcher(s).replaceAll("vmsColor");
         s = word("gl_Vertex").matcher(s).replaceAll("vmsVertex");
@@ -109,13 +121,38 @@ public final class LegacyGlslTranslator {
         for (int i = 0; i < 5; i++) {
             s = s.replaceAll("\\bgl_FragData\\s*\\[\\s*" + i + "\\s*\\]", "vmsFragData" + i);
         }
+        s = word("gl_FragColor").matcher(s).replaceAll("vmsFragColor");
+
+        // OptiFine/Iris-era convention names the primary block/item texture sampler literally
+        // "texture" (e.g. "uniform sampler2D texture;") - legal in legacy compatibility-profile
+        // GLSL, but a straight collision with the reserved texture() builtin in modern/Vulkan
+        // GLSL ("can't use function syntax on variable"). Rename the variable out of the way
+        // before renaming any legacy sampling function TO texture() below - word-boundary
+        // matching already keeps this from touching texture2D/texture3D/textureCube etc. (no
+        // boundary between "texture" and a following digit or letter).
+        s = word("texture").matcher(s).replaceAll("vmsTextureSampler");
+
+        // shadow2D/shadow2DProj traditionally returned a vec4 (the comparison result
+        // replicated across all 4 components), so legacy source commonly swizzles the result
+        // ("shadow2D(tex, pos).z" from the same vec4). The direct modern replacement,
+        // texture() on a sampler2DShadow, returns a plain float instead - any trailing
+        // single/multi-component swizzle on the old call needs to be dropped, not carried over,
+        // or it ends up indexing into a scalar.
+        s = s.replaceAll("\\bshadow2DProj\\s*\\(([^()]*)\\)\\s*\\.[xyzwrgba]+\\b", "texture($1)");
+        s = s.replaceAll("\\bshadow2DProj\\s*\\(([^()]*)\\)", "texture($1)");
+        s = s.replaceAll("\\bshadow2D\\s*\\(([^()]*)\\)\\s*\\.[xyzwrgba]+\\b", "texture($1)");
+        s = s.replaceAll("\\bshadow2D\\s*\\(([^()]*)\\)", "texture($1)");
 
         // Legacy sampling functions - all collapse onto the single overloaded texture() in
-        // modern GLSL (on a shadow sampler it keeps doing the depth comparison shadow2D used
-        // to do, same argument shapes).
-        for (String legacy : new String[] {
-                "texture2DProj", "texture2D", "texture3D", "textureCube", "shadow2DProj", "shadow2D" }) {
+        // modern GLSL. The LOD-explicit variants collapse onto textureLod() the same way.
+        for (String legacy : new String[] { "texture2DProj", "texture2D", "texture3D", "textureCube" }) {
             s = word(legacy).matcher(s).replaceAll("texture");
+        }
+        for (String legacy : new String[] { "texture2DLod", "texture3DLod", "textureCubeLod" }) {
+            s = word(legacy).matcher(s).replaceAll("textureLod");
+        }
+        for (String legacy : new String[] { "texture2DGradARB", "texture2DGrad", "textureGradARB" }) {
+            s = word(legacy).matcher(s).replaceAll("textureGrad");
         }
 
         s = insertAfterVersion(s, prepend.strip());

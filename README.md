@@ -36,14 +36,25 @@ roadmap - this is genuinely multi-milestone work, not a weekend project.
   though the pack uses 11 distinct persistent buffers across the whole
   frame). Confirmed: five correctly-colored vertical screen stripes.
 - **Phase 2, first slice (current):** `LegacyGlslTranslator` rewrites legacy
-  OptiFine/Iris shaderpack GLSL (`#version 120`, `attribute`/`varying`,
+  OptiFine/Iris shaderpack GLSL (`#version 120`/`130`, `attribute`/`varying`,
   fixed-function built-ins like `gl_Vertex`/`gl_MultiTexCoord0`/
-  `ftransform()`/`gl_FragData[N]`, the legacy `texture2D`/`shadow2D`-family
-  sampling calls) into GLSL an actual Vulkan SPIR-V compiler accepts. Each
-  placeholder attribute/uniform it introduces is only declared when the
-  construct it stands in for is actually used - a shader that never touches
-  `gl_Vertex` gets no unused `in` attribute, so translated output only ever
-  declares the interface it actually needs.
+  `gl_ModelViewMatrix`/`gl_ProjectionMatrix`/`ftransform()`/`gl_FragData[N]`/
+  `gl_FragColor`, the legacy `texture2D`/`shadow2D`/`*Lod`/`*GradARB`-family
+  sampling calls, and OptiFine's convention of literally naming the main
+  texture sampler `texture` - a reserved word collision in modern GLSL)
+  into GLSL an actual Vulkan SPIR-V compiler accepts. Each placeholder
+  attribute/uniform it introduces is only declared when the construct it
+  stands in for is actually used - a shader that never touches `gl_Vertex`
+  gets no unused `in` attribute, so translated output only ever declares
+  the interface it actually needs.
+
+  Batch-tested against BSL's **entire** real `world0` program set - every
+  `gbuffers_*` variant, every composite/deferred/final pass, the shadow
+  pass (31 files, 62 shader stages) - through splice -> preprocess ->
+  translate -> `glslangValidator` -> `spirv-val`. 60/62 pass; the only 2
+  failures are in the Distant Horizons integration shaders
+  (`dhMaterialId` undeclared - a DH-specific variable unrelated to legacy
+  GLSL translation, and DH is disabled anyway).
 
   Proven two ways: (1) against BSL's real `gbuffers_basic.vsh`/`.fsh` (its
   real settings/library `#include` tree resolved first, ~2000 lines) -
