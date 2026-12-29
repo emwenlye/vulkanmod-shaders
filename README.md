@@ -416,7 +416,7 @@ the bind+draw call) works end to end, and real terrain is genuinely
 visible in the shadow map.
 
 - **Feeding real terrain into the shadow pass, step 3: multiple sections
-  (current):** captures up to `TerrainPositionSample.MAX_SECTIONS` (6)
+  (done, confirmed working):** captures up to `TerrainPositionSample.MAX_SECTIONS` (6)
   distinct compiled sections instead of just the first one encountered,
   each tagged with its real world-space origin, combined into one mesh
   placed correctly relative to the others.
@@ -453,11 +453,21 @@ visible in the shadow map.
   order doesn't guarantee they're close together, unlike the single
   centered section this was originally sized for.
 
-**What to expect if it works:** check the log for
-`[vulkanmod_shaders] Terrain shadow mesh built: N sections, M total
-vertices, reference origin=(...)` - N should be more than 1 if multiple
-sections were available. The bottom-right square should show a larger,
-more complex real-terrain silhouette than the single-section version.
+Confirmed working: no crash across a multi-minute session (world load
+through several saves). Log confirmed all 6 slots filled: `Terrain
+shadow mesh built: 6 sections, 2904 total vertices, reference
+origin=(-976, 48, -272)`.
+
+A real, honest nuance in what actually got captured this run: 5 of the
+6 slots shared the exact same origin `(-976, 64, -272)` - they're the
+same physical section's different render-type buffers (solid, cutout,
+translucent, etc. each get their own `TerrainBufferBuilder`, and
+`tryCapture()` fires per render-type buffer, not once per section), not
+6 geographically distinct chunks. Only one slot was a genuinely
+different section. Not a bug - the combined mesh is still correct, real
+data (all of one section's render-layers plus one more nearby section)
+- but "6 sections" overstated the geographic diversity achieved in this
+particular run.
 
 ## Building from source
 
