@@ -20,7 +20,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * The "read many, write one" half of Phase 1a: composites MultiTargetOffscreenPass's two
+ * The "read many, write one" half of Phase 1b: composites MultiTargetOffscreenPass's five
  * textures onto the main screen. Unlike the offscreen pass, this only writes ONE color
  * attachment (the main framebuffer), which is exactly what VulkanMod's existing
  * Pipeline.Builder/PipelineConfig/GraphicsPipeline already supports fully - no custom Vulkan
@@ -39,8 +39,9 @@ public final class MrtCompositePipeline {
             pipeline = create();
         }
 
-        VTextureSelector.bindTexture(0, MultiTargetOffscreenPass.colorA());
-        VTextureSelector.bindTexture(1, MultiTargetOffscreenPass.colorB());
+        for (int i = 0; i < MultiTargetOffscreenPass.COUNT; i++) {
+            VTextureSelector.bindTexture(i, MultiTargetOffscreenPass.color(i));
+        }
 
         VRenderSystem.disableCull();
         VRenderSystem.setPrimitiveTopologyGL(GL11.GL_TRIANGLES);

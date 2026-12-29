@@ -16,24 +16,33 @@ roadmap - this is genuinely multi-milestone work, not a weekend project.
   via the same `Pipeline.Builder`/`PipelineConfig` classes VulkanMod uses
   internally. Proved a custom pipeline from this mod really executes inside
   VulkanMod's frame (whole screen tinted magenta).
-- **Phase 1a (current):** proves real multi-render-target (MRT) support -
-  something VulkanMod's own `RenderPass`/`GraphicsPipeline`/`Framebuffer`
-  classes cannot do today (confirmed by decompiling the actual installed jar:
-  `RenderPass` and `GraphicsPipeline` both hardcode exactly one color
-  attachment at the Vulkan struct level, and `Framebuffer.Builder` explicitly
-  rejects more than one). `MultiTargetOffscreenPass` is a small, self-contained,
-  parallel render pass/framebuffer/pipeline implementation (raw LWJGL Vulkan
-  calls, modeled on VulkanMod's own code but generalized to N attachments) that
-  renders two distinct colors to two separate attachments in a single draw
-  call. `MrtCompositePipeline` then composites both back onto the screen using
-  VulkanMod's existing (perfectly adequate for single-output, multi-input)
-  pipeline machinery - no custom code needed for that half.
+- **Phase 1a (done, confirmed working):** proved real multi-render-target
+  (MRT) support - something VulkanMod's own `RenderPass`/`GraphicsPipeline`/
+  `Framebuffer` classes cannot do today (confirmed by decompiling the actual
+  installed jar: `RenderPass` and `GraphicsPipeline` both hardcode exactly one
+  color attachment at the Vulkan struct level, and `Framebuffer.Builder`
+  explicitly rejects more than one). Rendered two distinct colors to two
+  separate attachments in a single draw call, composited back onto the screen
+  using VulkanMod's existing (perfectly adequate for single-output,
+  multi-input) pipeline machinery. One real bug found along the way: the
+  offscreen render pass tried to begin while VulkanMod's own main render pass
+  was still open on the same command buffer (illegal nesting in Vulkan) -
+  crashed inside Intel's driver natively. Fixed by suspending the main pass
+  before the offscreen one and resuming it after, using VulkanMod's own
+  existing suspend/resume mechanism.
+- **Phase 1b (current):** scales `MultiTargetOffscreenPass` from 2 to 5
+  simultaneous color attachments - BSL's documented maximum (its
+  `DRAWBUFFERS` directives never ask for more than 5 targets at once, even
+  though the pack uses 11 distinct persistent buffers across the whole
+  frame). Same approach, just more of it: more `VkAttachmentDescription`s,
+  more `VkPipelineColorBlendAttachmentState`s, more samplers bound into the
+  composite pass.
 
-**What to expect if it works:** the left half of the screen tinted red, the
-right half tinted green, both translucent over whatever VulkanMod is normally
-rendering. That's proof the two attachments actually received distinct data
-from one draw call - the real precondition for eventually running BSL's
-G-buffer passes, which need up to ~5 simultaneous targets.
+**What to expect if it works:** the screen divided into five vertical
+stripes - red, green, blue, yellow, cyan, left to right - translucent over
+whatever VulkanMod is normally rendering. That's proof five attachments
+genuinely received distinct data from one draw call, matching BSL's real
+requirement.
 
 **What this does NOT yet do:** BSL compatibility, legacy-GLSL (`#version 120`)
 translation, the extra per-vertex attributes (`mc_Entity`, `at_tangent`, ...)

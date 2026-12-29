@@ -15,37 +15,27 @@ import java.nio.LongBuffer;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
- * Phase 1a proof of concept: a render pass with TWO color attachments written in a single draw
- * call - something VulkanMod's own RenderPass/GraphicsPipeline/Framebuffer classes cannot do
- * (RenderPass hardcodes exactly one color attachment at the VkAttachmentDescription/
- * VkSubpassDescription level, GraphicsPipeline hardcodes exactly one
- * VkPipelineColorBlendAttachmentState, and Framebuffer.Builder explicitly rejects more than one
- * color attachment with Validate.isTrue(colorAttachments <= 1, "Not supported") - all confirmed
+ * Phase 1b: scales Phase 1a's 2-attachment MRT proof up to 5 simultaneous color attachments
+ * written in a single draw call - matching BSL's documented maximum (its DRAWBUFFERS directives
+ * never ask for more than 5 targets at once, even though it uses 11 distinct persistent buffers
+ * across the whole frame). Same approach as Phase 1a: a small, self-contained, parallel render
+ * pass/framebuffer/pipeline using raw LWJGL Vulkan calls, since VulkanMod's own RenderPass/
+ * GraphicsPipeline/Framebuffer classes are hardcoded to exactly one color attachment (confirmed
  * by decompiling the actual installed jar).
  *
- * This writes none of VulkanMod's own classes. It's a small, self-contained, parallel
- * implementation using raw LWJGL Vulkan calls against handles VulkanMod already exposes
- * (the device via Vulkan.getVkDevice(), the active command buffer via Renderer.getCommandBuffer()),
- * modeled closely on VulkanMod's own RenderPass.createRenderPass()/GraphicsPipeline's pipeline
- * creation, decompiled from the real jar, as a reference.
- *
- * Renders once (the content is static) and keeps the two resulting textures around for
+ * Renders once (the content is static) and keeps the resulting textures around for
  * {@link MrtCompositePipeline} to sample every frame.
  */
 public final class MultiTargetOffscreenPass {
 
     private static final String SHADER_DIR = "/assets/vulkanmod_shaders/shaders/mrt_offscreen/mrt_offscreen";
+    public static final int COUNT = 5;
 
-    private static VulkanImage colorA;
-    private static VulkanImage colorB;
+    private static final VulkanImage[] colors = new VulkanImage[COUNT];
     private static boolean rendered = false;
 
-    public static VulkanImage colorA() {
-        return colorA;
-    }
-
-    public static VulkanImage colorB() {
-        return colorB;
+    public static VulkanImage color(int index) {
+        return colors[index];
     }
 
     public static void ensureRendered() {
@@ -58,23 +48,16 @@ public final class MultiTargetOffscreenPass {
         int width = window.getWidth();
         int height = window.getHeight();
 
-        colorA = VulkanImage.builder(width, height)
-                .setName("vulkanmod_shaders MRT test A")
-                .setFormat(Framebuffer.DEFAULT_FORMAT)
-                .setUsage(VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT
-                        | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
-                .setLinearFiltering(true)
-                .setClamp(true)
-                .createVulkanImage();
-
-        colorB = VulkanImage.builder(width, height)
-                .setName("vulkanmod_shaders MRT test B")
-                .setFormat(Framebuffer.DEFAULT_FORMAT)
-                .setUsage(VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT
-                        | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
-                .setLinearFiltering(true)
-                .setClamp(true)
-                .createVulkanImage();
+        for (int i = 0; i < COUNT; i++) {
+            colors[i] = VulkanImage.builder(width, height)
+                    .setName("vulkanmod_shaders MRT test " + i)
+                    .setFormat(Framebuffer.DEFAULT_FORMAT)
+                    .setUsage(VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT
+                            | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
+                    .setLinearFiltering(true)
+                    .setClamp(true)
+                    .createVulkanImage();
+        }
 
         long renderPass = createRenderPass();
         long framebuffer = createFramebuffer(renderPass, width, height);
@@ -94,9 +77,10 @@ public final class MultiTargetOffscreenPass {
             // rebindMainTarget() before returning.
             Renderer.getInstance().endRenderPass(commandBuffer);
 
-            VkClearValue.Buffer clearValues = VkClearValue.calloc(2, stack);
-            clearValues.get(0).color().float32(stack.floats(0f, 0f, 0f, 1f));
-            clearValues.get(1).color().float32(stack.floats(0f, 0f, 0f, 1f));
+            VkClearValue.Buffer clearValues = VkClearValue.calloc(COUNT, stack);
+            for (int i = 0; i < COUNT; i++) {
+                clearValues.get(i).color().float32(stack.floats(0f, 0f, 0f, 1f));
+            }
 
             VkRenderPassBeginInfo beginInfo = VkRenderPassBeginInfo.calloc(stack);
             beginInfo.sType(VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO);
@@ -124,11 +108,12 @@ public final class MultiTargetOffscreenPass {
 
             vkCmdEndRenderPass(commandBuffer);
 
-            // The render pass's own finalLayout transition already moved both images to
+            // The render pass's own finalLayout transition already moved every image to
             // SHADER_READ_ONLY_OPTIMAL - this just keeps VulkanImage's own bookkeeping field
             // consistent, matching the pattern VulkanMod's own RenderPass.endRenderPass() uses.
-            colorA.setCurrentLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            colorB.setCurrentLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            for (VulkanImage color : colors) {
+                color.setCurrentLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            }
 
             // Resume the main render pass so the rest of this frame (and VulkanMod's own
             // eventual Renderer.endFrame() -> mainPass.end()) finds the state it expects.
@@ -136,15 +121,15 @@ public final class MultiTargetOffscreenPass {
         }
 
         // One-time resources: the pipeline/layout/shader modules/render pass/framebuffer are not
-        // needed again since this only ever renders once. Deliberately not freed here - Phase 1a
+        // needed again since this only ever renders once. Deliberately not freed here - Phase 1b
         // is a proof of concept, not production cleanup, and this runs exactly once per game
         // session.
     }
 
     private static long createRenderPass() {
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            VkAttachmentDescription.Buffer attachments = VkAttachmentDescription.calloc(2, stack);
-            for (int i = 0; i < 2; i++) {
+            VkAttachmentDescription.Buffer attachments = VkAttachmentDescription.calloc(COUNT, stack);
+            for (int i = 0; i < COUNT; i++) {
                 attachments.get(i)
                         .format(Framebuffer.DEFAULT_FORMAT)
                         .samples(VK_SAMPLE_COUNT_1_BIT)
@@ -156,13 +141,14 @@ public final class MultiTargetOffscreenPass {
                         .finalLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             }
 
-            VkAttachmentReference.Buffer colorRefs = VkAttachmentReference.calloc(2, stack);
-            colorRefs.get(0).attachment(0).layout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-            colorRefs.get(1).attachment(1).layout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            VkAttachmentReference.Buffer colorRefs = VkAttachmentReference.calloc(COUNT, stack);
+            for (int i = 0; i < COUNT; i++) {
+                colorRefs.get(i).attachment(i).layout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            }
 
             VkSubpassDescription.Buffer subpass = VkSubpassDescription.calloc(1, stack);
             subpass.pipelineBindPoint(VK_PIPELINE_BIND_POINT_GRAPHICS);
-            subpass.colorAttachmentCount(2);
+            subpass.colorAttachmentCount(COUNT);
             subpass.pColorAttachments(colorRefs);
 
             VkSubpassDependency.Buffer dependency = VkSubpassDependency.calloc(1, stack);
@@ -190,7 +176,10 @@ public final class MultiTargetOffscreenPass {
 
     private static long createFramebuffer(long renderPass, int width, int height) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer attachments = stack.longs(colorA.getImageView(), colorB.getImageView());
+            LongBuffer attachments = stack.mallocLong(COUNT);
+            for (int i = 0; i < COUNT; i++) {
+                attachments.put(i, colors[i].getImageView());
+            }
 
             VkFramebufferCreateInfo framebufferInfo = VkFramebufferCreateInfo.calloc(stack);
             framebufferInfo.sType(VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO);
@@ -292,8 +281,8 @@ public final class MultiTargetOffscreenPass {
 
             // One blend-attachment-state per color attachment - this is the exact spot
             // GraphicsPipeline.createGraphicsPipeline() hardcodes to calloc(1, ...).
-            VkPipelineColorBlendAttachmentState.Buffer colorBlendAttachments = VkPipelineColorBlendAttachmentState.calloc(2, stack);
-            for (int i = 0; i < 2; i++) {
+            VkPipelineColorBlendAttachmentState.Buffer colorBlendAttachments = VkPipelineColorBlendAttachmentState.calloc(COUNT, stack);
+            for (int i = 0; i < COUNT; i++) {
                 colorBlendAttachments.get(i)
                         .colorWriteMask(VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
                                 | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT)
