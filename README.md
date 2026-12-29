@@ -8,7 +8,7 @@ its own classes from the outside, the same way other VulkanMod addons
 Long-term goal: BSL Shaders support. See the project plan for the full phased
 roadmap - this is genuinely multi-milestone work, not a weekend project.
 
-## Current status: Phase 1a
+## Current status: Phase 2 (first slice)
 
 - **Phase 0 (done, confirmed working):** injects one extra full-screen draw
   call into VulkanMod's own render loop (`DrawUtil.blitToScreen()`), using a
@@ -30,23 +30,26 @@ roadmap - this is genuinely multi-milestone work, not a weekend project.
   crashed inside Intel's driver natively. Fixed by suspending the main pass
   before the offscreen one and resuming it after, using VulkanMod's own
   existing suspend/resume mechanism.
-- **Phase 1b (current):** scales `MultiTargetOffscreenPass` from 2 to 5
-  simultaneous color attachments - BSL's documented maximum (its
+- **Phase 1b (done, confirmed working):** scaled `MultiTargetOffscreenPass`
+  from 2 to 5 simultaneous color attachments - BSL's documented maximum (its
   `DRAWBUFFERS` directives never ask for more than 5 targets at once, even
   though the pack uses 11 distinct persistent buffers across the whole
-  frame). Same approach, just more of it: more `VkAttachmentDescription`s,
-  more `VkPipelineColorBlendAttachmentState`s, more samplers bound into the
-  composite pass.
-
-**What to expect if it works:** the screen divided into five vertical
-stripes - red, green, blue, yellow, cyan, left to right - translucent over
-whatever VulkanMod is normally rendering. That's proof five attachments
-genuinely received distinct data from one draw call, matching BSL's real
-requirement.
-
-**What this does NOT yet do:** BSL compatibility, legacy-GLSL (`#version 120`)
-translation, the extra per-vertex attributes (`mc_Entity`, `at_tangent`, ...)
-shaderpacks expect, or a shadow pass. Those are later phases.
+  frame). Confirmed: five correctly-colored vertical screen stripes.
+- **Phase 2, first slice (current - not yet wired into the running mod):**
+  `LegacyGlslTranslator` rewrites legacy OptiFine/Iris shaderpack GLSL
+  (`#version 120`, `attribute`/`varying`, fixed-function built-ins like
+  `gl_Vertex`/`gl_MultiTexCoord0`/`ftransform()`/`gl_FragData[N]`, the legacy
+  `texture2D`/`shadow2D`-family sampling calls) into GLSL an actual Vulkan
+  SPIR-V compiler accepts. Tested against BSL's real `gbuffers_basic.vsh`/
+  `.fsh` (its real settings/library `#include` tree resolved first, ~2000
+  lines) - the translated output was verified independently through
+  `glslangValidator --target-env vulkan1.2` and `spirv-val`, both passing for
+  both shader stages. This is a pure syntax/compilation proof, not a
+  rendering one - the placeholder attributes/uniforms it introduces aren't
+  wired to real per-vertex data or transform matrices yet (Phase 3/4), and
+  nothing in the mod calls this translator yet. BSL's own shader source was
+  never bundled or committed - all testing happened in scratch files outside
+  the repo, against the copy the user already owns.
 
 ## Building from source
 
