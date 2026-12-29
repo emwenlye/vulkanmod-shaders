@@ -407,10 +407,13 @@ answered.
 
 Confirmed working: no crash across a full session (world load, real
 gameplay, save/pause), with a real section genuinely captured
-(`620 vertices, x=[2.0, 16.0] y=[1.0, 9.0] z=[0.0, 16.0]`). This is
-strong evidence the whole new chain holds up under real use -
-`Buffer`/`MemoryTypes`-based allocation, host-visible upload, the new
-vertex-input pipeline state, and the bind+draw call.
+(`620 vertices, x=[2.0, 16.0] y=[1.0, 9.0] z=[0.0, 16.0]`), and the
+bottom-right square showed a real terrain shape - a visible silhouette
+of the actual captured section, not the old synthetic triangle bands.
+Full confirmation: the whole new chain (`Buffer`/`MemoryTypes`-based
+allocation, host-visible upload, the new vertex-input pipeline state,
+the bind+draw call) works end to end, and real terrain is genuinely
+visible in the shadow map.
 
 **Feeding real terrain into the shadow pass is now working end to end**
 for one captured section. What's left: capturing more than one section
