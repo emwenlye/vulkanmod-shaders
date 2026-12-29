@@ -492,6 +492,41 @@ at a solid stopping point:** real positions captured, a real GPU vertex
 buffer, multiple genuinely distinct sections combined with correct
 relative placement - all confirmed working end to end in real gameplay.
 
+### Phase 5 - compute shaders
+
+- **Phase 5, first slice (current):** a real Vulkan compute pipeline -
+  genuinely new infrastructure, not just a new graphics pipeline shape.
+  BSL's own `shadowcomp.csh` needs this, and VulkanMod itself has no
+  compute pipeline support at all to extend (confirmed: no
+  `VK_SHADER_STAGE_COMPUTE`/`ComputePipeline`/`vkCreateComputePipelines`
+  reference anywhere in its decompiled source). `SPIRVUtils.
+  compileShader` already supports `ShaderKind.COMPUTE_SHADER`, so no new
+  shader-compilation machinery was needed - just a new pipeline type.
+  This is also the first descriptor set built from scratch in this
+  project (confirmed by reading `Pipeline.Builder`'s source: it only
+  supports `addUBO`/`addImageDescriptor`, nothing for an arbitrary
+  storage buffer).
+
+  Deliberately scoped narrower than the shadow pass's first slice:
+  proves the compute dispatch and descriptor set work via a delayed
+  CPU-side readback, rather than also building a second raw graphics
+  pipeline sharing VulkanMod's main render pass in the same increment -
+  that has a real compatibility risk that deserves its own slice once
+  this foundational piece is confirmed. The compute shader writes
+  `index * 0.1` into each of 16 elements of a host-coherent storage
+  buffer; the readback happens 120 frames after dispatch (not a real GPU
+  fence/wait - a deliberate, documented simplification for a one-shot
+  debug readback, with enough margin to make "the GPU hasn't finished
+  yet" implausible) and checks every value against what's expected.
+
+**This is a materially higher-risk increment than most recent work** -
+the first compute shader, storage buffer, and hand-built descriptor set
+in this project, none of it covered by any existing VulkanMod
+abstraction. A crash or a wrong readback on the first attempt would not
+be surprising - watch for a crash first, then check the log for
+`[vulkanmod_shaders] Compute test readback (OK, matches expected i*0.1
+for every element): [...]`.
+
 ## Building from source
 
 This depends on the exact VulkanMod jar you're running, placed locally (not
