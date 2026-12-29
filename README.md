@@ -469,6 +469,22 @@ data (all of one section's render-layers plus one more nearby section)
 - but "6 sections" overstated the geographic diversity achieved in this
 particular run.
 
+- **Feeding real terrain into the shadow pass, step 4: deduplicate by
+  section (current):** fixes the nuance above. `TerrainPositionSample`
+  now tracks which section origins have already claimed a slot
+  (`SEEN_ORIGINS`, a `Set` of a small `Origin(x,y,z)` record) - only the
+  *first* render-type buffer encountered for a given origin can actually
+  claim one of the `MAX_SECTIONS` slots; every other buffer from that
+  same section (its other render types) is skipped instead of
+  consuming another slot. The 6 slots should now go to 6 genuinely
+  distinct sections rather than mostly one section's render layers.
+
+**What to expect if it works:** check the log for a `Terrain shadow mesh
+built: 6 sections, ...` line, and check the individual `Terrain position
+sample (N/6): ... origin=(...)` lines leading up to it - the 6 origins
+should now be genuinely different from each other (not mostly
+repeating), unlike the previous run.
+
 ## Building from source
 
 This depends on the exact VulkanMod jar you're running, placed locally (not
