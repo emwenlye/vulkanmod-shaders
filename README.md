@@ -320,7 +320,8 @@ attachment created (working around VulkanMod's own gaps), rendered into
 with real depth values, and sampled back correctly as a texture by
 separate pipeline code.
 
-- **Shadow pass, real light-space transform (current):** replaced the
+- **Shadow pass, real light-space transform (done, confirmed with an
+  exact mathematical cross-check):** replaced the
   fixed clip-space triangles with a real per-frame light view-projection
   matrix (`ShadowLight`), built from the actual current sun direction -
   not guessed, but the exact formula vanilla's own `LevelRenderer.
@@ -342,12 +343,20 @@ separate pipeline code.
   - nothing feeds that in yet) transformed by the real light matrix,
   instead of raw clip-space positions.
 
-**What to expect if it works:** the bottom-right square's bands should
-look about the same as before (the test geometry and roughly-overhead
-sun angle haven't changed enough to look very different at a glance),
-but check the log for `[vulkanmod_shaders] Shadow light: timeOfDay=...
-sunDirection=(...)` lines - the direction should be a unit vector that
-changes between log lines as time passes.
+Confirmed with an exact mathematical cross-check, not just
+plausibility. No crash. Working out the closed form by hand for this
+rotation composition (`Ry(-90) * Rx(theta) * (0,1,0)`, where
+`theta = timeOfDay * 360` degrees) gives
+`sunDirection = (-sin(theta), cos(theta), 0)`. All 4 logged samples
+matched this hand-derived formula to 4-5 significant figures (e.g.
+`timeOfDay=0.002848189` predicts `(-0.0179, 0.99984, 0)`, logged
+`(-0.017894747, 0.99983996, 0.0)`), and the direction changed smoothly
+and continuously across samples - not frozen, not jumping. This
+confirms the actual implementation matches the intended math, not just
+that the numbers look reasonable.
+
+Still ahead for a real shadow pass: feeding real terrain geometry into
+it instead of the 3 fixed test triangles.
 
 ## Building from source
 
