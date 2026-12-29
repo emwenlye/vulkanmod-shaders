@@ -470,7 +470,7 @@ data (all of one section's render-layers plus one more nearby section)
 particular run.
 
 - **Feeding real terrain into the shadow pass, step 4: deduplicate by
-  section (current):** fixes the nuance above. `TerrainPositionSample`
+  section (done, confirmed working):** fixes the nuance above. `TerrainPositionSample`
   now tracks which section origins have already claimed a slot
   (`SEEN_ORIGINS`, a `Set` of a small `Origin(x,y,z)` record) - only the
   *first* render-type buffer encountered for a given origin can actually
@@ -479,11 +479,18 @@ particular run.
   consuming another slot. The 6 slots should now go to 6 genuinely
   distinct sections rather than mostly one section's render layers.
 
-**What to expect if it works:** check the log for a `Terrain shadow mesh
-built: 6 sections, ...` line, and check the individual `Terrain position
-sample (N/6): ... origin=(...)` lines leading up to it - the 6 origins
-should now be genuinely different from each other (not mostly
-repeating), unlike the previous run.
+Confirmed working: no crash, and the fix verified exactly as intended.
+All 6 captured origins were genuinely distinct this run:
+`(-992,64,-288)`, `(-1008,64,-288)`, `(-1008,64,-304)`,
+`(-992,64,-304)`, `(-976,64,-288)`, `(-992,64,-256)` - a real
+neighborhood of nearby sections, not duplicates of one. Final result:
+`Terrain shadow mesh built: 6 sections, 3388 total vertices, reference
+origin=(-992, 64, -288)`.
+
+**This closes out the "feeding real terrain into the shadow pass" arc
+at a solid stopping point:** real positions captured, a real GPU vertex
+buffer, multiple genuinely distinct sections combined with correct
+relative placement - all confirmed working end to end in real gameplay.
 
 ## Building from source
 
