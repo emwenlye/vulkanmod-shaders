@@ -1,6 +1,7 @@
 package net.vulkanmodshaders.mixin;
 
 import net.vulkanmod.render.vertex.TerrainBufferBuilder;
+import net.vulkanmodshaders.BlockIdHolder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.Mixin;
