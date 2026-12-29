@@ -23,8 +23,12 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class ShadowLight {
 
-    private static final float ORTHO_HALF_SIZE = 20f;
-    private static final float LIGHT_DISTANCE = 100f;
+    // Widened from the original 20/100 (sized for one 16-block section) now that the shadow mesh
+    // can combine up to TerrainPositionSample.MAX_SECTIONS sections, which load order doesn't
+    // guarantee are close together - enough headroom (a handful of chunks each way) to make
+    // clipping real captured geometry out of the frustum unlikely without chasing an exact bound.
+    private static final float ORTHO_HALF_SIZE = 64f;
+    private static final float LIGHT_DISTANCE = 200f;
     private static final Logger LOGGER = LoggerFactory.getLogger("vulkanmod-shaders");
     private static final AtomicInteger LOG_COUNT = new AtomicInteger();
 

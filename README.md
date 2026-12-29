@@ -415,12 +415,49 @@ allocation, host-visible upload, the new vertex-input pipeline state,
 the bind+draw call) works end to end, and real terrain is genuinely
 visible in the shadow map.
 
-**Feeding real terrain into the shadow pass is now working end to end**
-for one captured section. What's left: capturing more than one section
-(currently only the first one encountered is ever used), and real
-light-space clipping/culling so the shadow map covers the area that
-actually matters for whatever's currently visible, rather than one
-arbitrary section near the origin.
+- **Feeding real terrain into the shadow pass, step 3: multiple sections
+  (current):** captures up to `TerrainPositionSample.MAX_SECTIONS` (6)
+  distinct compiled sections instead of just the first one encountered,
+  each tagged with its real world-space origin, combined into one mesh
+  placed correctly relative to the others.
+
+  The real origin wasn't available at the existing capture point
+  (`TerrainBufferBuilder.end()`, deep inside the per-vertex side buffer)
+  - found by reading `BuildTask.compile()`'s decompiled body: it builds
+  `startBlockPos` from `this.section.xOffset()/yOffset()/zOffset()` (the
+  section's real world block coordinate) and separately computes each
+  block's position as `blockPos & 0xF` (confirmed: exactly the
+  section-relative [0,16] range already observed). Bridged the two
+  points with `CurrentSectionOrigin`, a `ThreadLocal` set once per
+  section by a new `BuildTaskMixin` injection and read later in the same
+  thread's call stack by the existing capture logic - safe because each
+  worker thread compiles one section at a time, synchronously.
+
+  A real Mixin pitfall hit along the way: `section` is declared on
+  `ChunkTask` (`BuildTask`'s superclass), not `BuildTask` itself -
+  attempting `@Shadow` directly on a `BuildTask`-targeted mixin produced
+  a real annotation-processor warning ("Cannot find target for @Shadow
+  field"). Fixed by mixing into `ChunkTask` itself (where the field is
+  actually declared, so its own `@Shadow` resolves cleanly) and exposing
+  it via a duck interface (`SectionOriginHolder`) - the same
+  cross-mixin-communication pattern already proven for `BlockIdHolder`/
+  `QuadAttributeHolder` earlier in this project.
+
+  `TerrainShadowMesh` now combines all captured sections using the first
+  one's origin as a local reference point (every other section's
+  position offset by `itsOrigin - referenceOrigin`), builds once either
+  once all 6 slots fill or after ~120 frames with at least one section
+  captured (whichever comes first, so a small/sparse world doesn't wait
+  forever for a full set). Widened the shadow frustum (ortho half-size
+  20->64, light distance 100->200) since multiple sections' real load
+  order doesn't guarantee they're close together, unlike the single
+  centered section this was originally sized for.
+
+**What to expect if it works:** check the log for
+`[vulkanmod_shaders] Terrain shadow mesh built: N sections, M total
+vertices, reference origin=(...)` - N should be more than 1 if multiple
+sections were available. The bottom-right square should show a larger,
+more complex real-terrain silhouette than the single-section version.
 
 ## Building from source
 

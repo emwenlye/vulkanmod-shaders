@@ -155,18 +155,24 @@ public class TerrainBufferBuilderMixin implements BlockIdHolder, QuadAttributeHo
                     sampledId, block, sampledId % 2 == 0 ? "even" : "odd", sampledId % 2 == 0 ? "RED" : "BLUE");
         }
 
-        // Real terrain for the shadow pass: capture one whole compiled section's worth of real
-        // per-vertex positions (not just a single sample value like BlockIdSample) for building
-        // an actual GPU vertex buffer later. Require a reasonably sized section (not a near-empty
-        // one from a mostly-air chunk) so the captured mesh is visually meaningful once drawn.
-        if (realVertices >= 200 && TerrainPositionSample.tryCapture(this.vulkanmodShaders$positions, realVertices)) {
-            float[] captured = TerrainPositionSample.positions();
+        // Real terrain for the shadow pass: capture up to TerrainPositionSample.MAX_SECTIONS
+        // distinct compiled sections' worth of real per-vertex positions (not just one, and not
+        // just a single sample value like BlockIdSample), each tagged with its real world-space
+        // origin (CurrentSectionOrigin, set by BuildTaskMixin), for building an actual multi-
+        // section GPU vertex buffer later. Require a reasonably sized section (not a near-empty
+        // one from a mostly-air chunk) so each captured section is visually meaningful once drawn.
+        if (realVertices >= 200 && !TerrainPositionSample.isFull()
+                && TerrainPositionSample.tryCapture(this.vulkanmodShaders$positions, realVertices)) {
+            int index = TerrainPositionSample.sectionCount() - 1;
+            TerrainPositionSample.Section captured = index >= 0 ? TerrainPositionSample.section(index) : null;
             boolean allFinite = true;
             float minX = Float.MAX_VALUE, maxX = -Float.MAX_VALUE;
             float minY = Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
             float minZ = Float.MAX_VALUE, maxZ = -Float.MAX_VALUE;
             for (int v = 0; v < realVertices; v++) {
-                float px = captured[v * 3], py = captured[v * 3 + 1], pz = captured[v * 3 + 2];
+                float px = this.vulkanmodShaders$positions[v * 3];
+                float py = this.vulkanmodShaders$positions[v * 3 + 1];
+                float pz = this.vulkanmodShaders$positions[v * 3 + 2];
                 if (!Float.isFinite(px) || !Float.isFinite(py) || !Float.isFinite(pz)) {
                     allFinite = false;
                     break;
@@ -176,9 +182,13 @@ public class TerrainBufferBuilderMixin implements BlockIdHolder, QuadAttributeHo
                 minZ = Math.min(minZ, pz); maxZ = Math.max(maxZ, pz);
             }
             if (allFinite) {
-                LOGGER.info("[vulkanmod_shaders] Terrain position sample: {} vertices, "
-                                + "x=[{}, {}] y=[{}, {}] z=[{}, {}]",
-                        realVertices, minX, maxX, minY, maxY, minZ, maxZ);
+                LOGGER.info("[vulkanmod_shaders] Terrain position sample ({}/{}): {} vertices, "
+                                + "origin=({}, {}, {}), local x=[{}, {}] y=[{}, {}] z=[{}, {}]",
+                        TerrainPositionSample.sectionCount(), TerrainPositionSample.MAX_SECTIONS, realVertices,
+                        captured != null ? captured.originX() : -1,
+                        captured != null ? captured.originY() : -1,
+                        captured != null ? captured.originZ() : -1,
+                        minX, maxX, minY, maxY, minZ, maxZ);
             } else {
                 LOGGER.warn("[vulkanmod_shaders] Terrain position sample: {} vertices, NOT ALL FINITE", realVertices);
             }

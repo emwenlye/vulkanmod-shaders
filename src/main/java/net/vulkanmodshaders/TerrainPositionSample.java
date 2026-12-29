@@ -1,47 +1,71 @@
 package net.vulkanmodshaders;
 
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /**
- * A one-time capture of a real compiled terrain section's full set of per-vertex positions (plus
- * its vertex count), read back out of TerrainBufferBuilderMixin's side buffer the same way
- * BlockIdSample captured a single block ID for the Phase 3 readback proof - except this captures
- * a whole array, for feeding into a real vertex buffer later instead of just picking between two
- * pre-built pipelines. The coordinate space here is whatever TerrainBufferBuilder.vertex(...)
- * itself receives (confirmed via the real decompiled source to be BlockRenderer.bufferQuad's
- * `pos.xyz() + quad.getXYZ(idx)`) - not yet resolved to true world-absolute coordinates; that's
- * the next step once this capture itself is confirmed working.
+ * Feeding real terrain into the shadow pass, step 3: captures up to MAX_SECTIONS distinct
+ * compiled sections (not just one, as the earlier single-sample version did), each with its real
+ * positions AND its real world-space origin (from CurrentSectionOrigin, set by BuildTaskMixin) -
+ * enough to place multiple sections correctly relative to each other instead of just proving one
+ * section's geometry on its own.
+ *
+ * Thread-safe via a simple claim-a-slot pattern: AtomicInteger.getAndIncrement() hands each
+ * racing builder thread a distinct index with no retry loop needed; a thread that draws an index
+ * past the cap just does nothing; AtomicReferenceArray gives proper cross-thread visibility for
+ * the slot writes themselves (a plain array could let another thread see a stale/half-written
+ * reference under the JVM's memory model).
  */
 public final class TerrainPositionSample {
 
-    private static final AtomicBoolean CAPTURED = new AtomicBoolean(false);
-    private static volatile float[] positions;
-    private static volatile int vertexCount;
+    public static final int MAX_SECTIONS = 6;
+
+    private static final AtomicInteger NEXT_INDEX = new AtomicInteger(0);
+    private static final AtomicReferenceArray<Section> SECTIONS = new AtomicReferenceArray<>(MAX_SECTIONS);
+
+    public record Section(float[] positions, int vertexCount, int originX, int originY, int originZ) {}
 
     /**
-     * Returns true only for the caller that actually won the race to set the sample - same
-     * "boolean result decides whether to log/use it" discipline as BlockIdSample.tryCapture,
-     * since multiple builder threads can race to be first here too.
+     * Returns true only if this call actually claimed a slot and stored its section - false once
+     * MAX_SECTIONS have already been claimed.
      */
-    public static boolean tryCapture(float[] sourcePositions, int count) {
-        if (!CAPTURED.compareAndSet(false, true)) {
+    public static boolean tryCapture(float[] sourcePositions, int vertexCount) {
+        int index = NEXT_INDEX.getAndIncrement();
+        if (index >= MAX_SECTIONS) {
             return false;
         }
-        positions = java.util.Arrays.copyOf(sourcePositions, count * 3);
-        vertexCount = count;
+        int[] origin = CurrentSectionOrigin.get();
+        SECTIONS.set(index, new Section(
+                Arrays.copyOf(sourcePositions, vertexCount * 3), vertexCount, origin[0], origin[1], origin[2]));
         return true;
     }
 
-    public static boolean hasSample() {
-        return CAPTURED.get();
+    public static boolean hasAnySample() {
+        return sectionCount() > 0;
     }
 
-    public static float[] positions() {
-        return positions;
+    public static boolean isFull() {
+        return sectionCount() >= MAX_SECTIONS;
     }
 
-    public static int vertexCount() {
-        return vertexCount;
+    public static int sectionCount() {
+        int claimed = Math.min(NEXT_INDEX.get(), MAX_SECTIONS);
+        // A slot can be claimed (NEXT_INDEX already advanced) before its Section is actually
+        // stored - only count slots that have genuinely finished writing.
+        int count = 0;
+        for (int i = 0; i < claimed; i++) {
+            if (SECTIONS.get(i) != null) {
+                count++;
+            } else {
+                break;
+            }
+        }
+        return count;
+    }
+
+    public static Section section(int i) {
+        return SECTIONS.get(i);
     }
 
     private TerrainPositionSample() {}
