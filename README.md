@@ -125,24 +125,31 @@ anything real gets built.
   let normal code reference anything inside it directly. Fixed by moving
   it to the ordinary `net.vulkanmodshaders` package.
 
-- **Phase 3, readback proof (current):** step 2 only proved the side
-  buffer stays in sync with itself - this proves something else can
-  actually *read* it. `TerrainBufferBuilder.end()` now also samples the
-  first ID genuinely sitting in a real side buffer (once, ever) into
-  `BlockIdSample`, and logs which real block it is and which color to
-  expect. `CornerIndicatorPipeline` reads that sample back to decide, at
-  runtime, which of two otherwise identical pre-built pipelines to draw -
-  red for an even sampled ID, blue for odd. No new GPU binding mechanism
-  (no SSBO, no custom uniform injection) - the read happens in Java and
-  only picks which already-proven shader runs, but the color on screen is
-  still genuinely determined by a real value read back out of the real
-  side buffer at runtime.
+- **Phase 3, readback proof (done, confirmed working):** step 2 only
+  proved the side buffer stays in sync with itself - this proves
+  something else can actually *read* it. `TerrainBufferBuilder.end()`
+  also samples the first ID genuinely sitting in a real side buffer
+  (once, ever) into `BlockIdSample`, and logs which real block it is and
+  which color to expect. `CornerIndicatorPipeline` reads that sample back
+  to decide, at runtime, which of two otherwise identical pre-built
+  pipelines to draw - red for an even sampled ID, blue for odd. No new
+  GPU binding mechanism (no SSBO, no custom uniform injection) - the read
+  happens in Java and only picks which already-proven shader runs, but
+  the color on screen is still genuinely determined by a real value read
+  back out of the real side buffer at runtime. Confirmed: a red square in
+  the top-right corner, matching the logged prediction exactly.
 
-**What to expect if it works:** still no change to normal rendering. Check
-the log for one line like `[vulkanmod_shaders] Phase 3 readback sample: id
-N read back from side buffer = Block{minecraft:...} (parity ... -> expect
-RED/BLUE)`, then look for a small, mostly-opaque red or blue square in the
-top-right corner of the screen matching what that line says to expect.
+  One more real bug caught from the user's own log: two different
+  builder threads both logged a sample with *different* IDs -
+  `hasSample()`/`tryCapture()` weren't atomic together, so both could see
+  "no sample yet" before either actually captured one. Fixed by making
+  `tryCapture()` report whether the caller actually won the race, only
+  logging in that case.
+
+  **Phase 3's core validation work is done:** the hook fires with real
+  data, the side buffer stays in sync with itself, and it's genuinely
+  readable by other code and correctly influences what renders. Three
+  real bugs found and fixed along the way, none silent.
 
 ## Building from source
 
