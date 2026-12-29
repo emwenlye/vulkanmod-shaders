@@ -1,6 +1,7 @@
 package net.vulkanmodshaders.mixin;
 
 import net.vulkanmod.vulkan.util.DrawUtil;
+import net.vulkanmodshaders.CornerIndicatorPipeline;
 import net.vulkanmodshaders.LegacyTestPipeline;
 import net.vulkanmodshaders.MrtCompositePipeline;
 import org.spongepowered.asm.mixin.Mixin;
@@ -24,5 +25,6 @@ public class DrawUtilMixin {
     private static void vulkanmodShaders$drawTint(CallbackInfo ci) {
         MrtCompositePipeline.draw();
         LegacyTestPipeline.draw();
+        CornerIndicatorPipeline.drawForSample();
     }
 }

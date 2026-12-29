@@ -1,7 +1,10 @@
 package net.vulkanmodshaders.mixin;
 
+import net.minecraft.world.level.block.Block;
 import net.vulkanmod.render.vertex.TerrainBufferBuilder;
 import net.vulkanmodshaders.BlockIdHolder;
+import net.vulkanmodshaders.BlockIdRegistry;
+import net.vulkanmodshaders.BlockIdSample;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.Mixin;
@@ -72,6 +75,18 @@ public class TerrainBufferBuilderMixin implements BlockIdHolder {
             }
         } else if (realVertices > 0 && OK_LOGS.getAndIncrement() < 10) {
             LOGGER.info("[vulkanmod_shaders] Phase 3 side buffer OK: {} vertices, IDs in sync", realVertices);
+        }
+
+        // Readback proof: grab the very first ID actually sitting in the side buffer (not the
+        // one TerrainBuilderMixin just assigned - this specifically reads back out of the array
+        // endVertex() wrote into) and hand it to CornerIndicatorPipeline, which renders based on
+        // it. Only the first sample across the whole game is kept, so this fires once.
+        if (realVertices > 0 && !BlockIdSample.hasSample()) {
+            int sampledId = this.vulkanmodShaders$blockIds[0];
+            BlockIdSample.tryCapture(sampledId);
+            Block block = BlockIdRegistry.blockForId(sampledId);
+            LOGGER.info("[vulkanmod_shaders] Phase 3 readback sample: id {} read back from side buffer = {} (parity {} -> expect {})",
+                    sampledId, block, sampledId % 2 == 0 ? "even" : "odd", sampledId % 2 == 0 ? "RED" : "BLUE");
         }
     }
 }

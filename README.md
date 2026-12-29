@@ -125,10 +125,24 @@ anything real gets built.
   let normal code reference anything inside it directly. Fixed by moving
   it to the ordinary `net.vulkanmodshaders` package.
 
-**What to expect if it works:** still no visual change (nothing draws with
-this data yet). Check the log for `[vulkanmod_shaders] Phase 3 side buffer
-OK: N vertices, IDs in sync` lines while walking around / loading new
-chunks - and that there are no `MISMATCH` lines instead.
+- **Phase 3, readback proof (current):** step 2 only proved the side
+  buffer stays in sync with itself - this proves something else can
+  actually *read* it. `TerrainBufferBuilder.end()` now also samples the
+  first ID genuinely sitting in a real side buffer (once, ever) into
+  `BlockIdSample`, and logs which real block it is and which color to
+  expect. `CornerIndicatorPipeline` reads that sample back to decide, at
+  runtime, which of two otherwise identical pre-built pipelines to draw -
+  red for an even sampled ID, blue for odd. No new GPU binding mechanism
+  (no SSBO, no custom uniform injection) - the read happens in Java and
+  only picks which already-proven shader runs, but the color on screen is
+  still genuinely determined by a real value read back out of the real
+  side buffer at runtime.
+
+**What to expect if it works:** still no change to normal rendering. Check
+the log for one line like `[vulkanmod_shaders] Phase 3 readback sample: id
+N read back from side buffer = Block{minecraft:...} (parity ... -> expect
+RED/BLUE)`, then look for a small, mostly-opaque red or blue square in the
+top-right corner of the screen matching what that line says to expect.
 
 ## Building from source
 
