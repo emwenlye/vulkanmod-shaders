@@ -8,7 +8,7 @@ its own classes from the outside, the same way other VulkanMod addons
 Long-term goal: BSL Shaders support. See the project plan for the full phased
 roadmap - this is genuinely multi-milestone work, not a weekend project.
 
-## Current status: Phase 3, step 1
+## Current status: Phase 4, first slice
 
 **Risk note:** Phases 0-2 only ever added new, parallel draw calls that run
 alongside VulkanMod's own rendering - nothing they did could affect normal
@@ -176,6 +176,31 @@ mc_midTexCoord, at_tangent) is captured, stored in a side buffer proven to
 stay in lockstep with the real one, and - for the block ID - proven
 genuinely readable and correctly influential on what renders. Four real
 bugs found and fixed along the way, none silent.
+
+- **Phase 4, first slice (current):** real per-frame standard uniforms -
+  needed before any shaderpack content can render correctly (camera
+  position, time, lighting state, ~100 values total in real Iris/BSL
+  usage). First question: does VulkanMod's existing `uploadAndBindUBOs`
+  support custom uniform values, or only a fixed set it tracks itself?
+  Found `ManualUBO` - a `UBO` subclass whose `update(ptr)` copies from a
+  caller-supplied source instead of VulkanMod's own tracking - but tracing
+  `PipelineConfig.fromJson`'s `"ManualUBOs"` JSON option showed it
+  actually builds a plain `UBO`, not a real `ManualUBO`, leaving nowhere
+  for a mod to write data. The real extension point: construct a
+  `ManualUBO` directly and add it via `Pipeline.Builder.addUBO(...)`,
+  bypassing `PipelineConfig.fromJson` for this.
+
+  Built a minimal proof with just two real values (not the full ~100
+  yet): a continuously increasing elapsed-time float and the real camera
+  position (`Minecraft.gameRenderer.getMainCamera().getPosition()`),
+  written into a small native buffer every frame and handed to the
+  `ManualUBO` via `setSrc(...)` before each draw.
+
+**What to expect if it works:** a small square in the bottom-left corner
+whose color continuously cycles over time - and shifts differently
+depending on where you stand. If both are visible, real per-frame data is
+genuinely reaching the shader through a path this mod controls, not a
+build-time constant or one of VulkanMod's own values.
 
 ## Building from source
 
