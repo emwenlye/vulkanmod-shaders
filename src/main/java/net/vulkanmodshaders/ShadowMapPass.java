@@ -118,9 +118,24 @@ public final class ShadowMapPass {
     }
 
     private static void create() {
+        // Deliberately NOT Vulkan.getDefaultDepthFormat(): that's hardware/settings-dependent
+        // (DeviceManager.findDepthFormat(), confirmed by reading its source) and can resolve to a
+        // combined depth+stencil format (VK_FORMAT_D24_UNORM_S8_UINT/D32_SFLOAT_S8_UINT) on some
+        // GPUs - VulkanImage.getAspect() then bakes a combined DEPTH+STENCIL aspect mask into the
+        // image view. Sampling that combined aspect through a plain sampler2D (as
+        // ShadowMapViewPipeline's fragment shader does, to visualize raw depth) is invalid Vulkan
+        // usage - only the depth aspect should be isolated and sampled - and drivers differ in how
+        // forgiving they are about it (confirmed as the real cause of a user report: this read back
+        // correctly on an Intel GPU but came back as solid black on an NVIDIA one, consistent with
+        // NVIDIA commonly preferring the combined format while Intel picked a pure-depth one).
+        // VK_FORMAT_D32_SFLOAT is a pure depth format (no stencil, aspect = depth-only) and is
+        // guaranteed depth-stencil-attachment support on every Vulkan-compliant GPU - the standard,
+        // vendor-safe choice for a sampled shadow map for exactly this reason. This image is this
+        // mod's own, separate from VulkanMod's shared main depth buffer, so nothing requires it to
+        // match VulkanMod's own (format-ambiguous) default.
         depthImage = VulkanImage.builder(SIZE, SIZE)
                 .setName("vulkanmod_shaders shadow map test")
-                .setFormat(Vulkan.getDefaultDepthFormat())
+                .setFormat(VK_FORMAT_D32_SFLOAT)
                 .setUsage(VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
                         | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)
                 .setLinearFiltering(false)
@@ -142,7 +157,7 @@ public final class ShadowMapPass {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkAttachmentDescription.Buffer attachments = VkAttachmentDescription.calloc(1, stack);
             attachments.get(0)
-                    .format(Vulkan.getDefaultDepthFormat())
+                    .format(VK_FORMAT_D32_SFLOAT)
                     .samples(VK_SAMPLE_COUNT_1_BIT)
                     .loadOp(VK_ATTACHMENT_LOAD_OP_CLEAR)
                     .storeOp(VK_ATTACHMENT_STORE_OP_STORE)

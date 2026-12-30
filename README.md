@@ -543,6 +543,42 @@ slice since it needs a second raw graphics pipeline sharing VulkanMod's
 own main render pass, a real compatibility risk that deserves its own
 slice now that the compute side itself is proven.
 
+### Real bug found: shadow map solid black on NVIDIA/Linux
+
+A user report ("the bottom left corner is all black") turned out, once
+pinned down with logs and a screenshot from the actual machine, to
+actually be the **shadow-view square (bottom-right)**, not the
+bottom-left uniforms square - that one was rendering a correct, if
+unexpected, purple from the interactive look-direction formula.
+
+Root cause, found by reading VulkanMod's own source rather than
+guessing: `ShadowMapPass`'s depth image reused `Vulkan.
+getDefaultDepthFormat()` - a hardware/settings-dependent choice
+(`DeviceManager.findDepthFormat()`) that can resolve to either a pure
+depth format or a **combined depth+stencil format**
+(`VK_FORMAT_D24_UNORM_S8_UINT`/`D32_SFLOAT_S8_UINT`). `VulkanImage.
+getAspect()` bakes a combined DEPTH+STENCIL aspect mask into the image
+view whenever the format is one of those. `ShadowMapViewPipeline`
+samples that same view through a plain `sampler2D` to visualize raw
+depth as grayscale - sampling a combined depth+stencil aspect through
+a plain color-style sampler is invalid Vulkan usage (only the depth
+aspect should be isolated for that), and GPU drivers differ in how
+forgiving they are about it. This read back correctly on the project's
+primary Intel test machine (which evidently picked a pure-depth
+format) but came back as solid black on an NVIDIA/Linux machine
+(which commonly prefers the combined format) - a genuine, driver-
+dependent correctness bug, not a flaky test.
+
+**Fix:** `ShadowMapPass` now hardcodes `VK_FORMAT_D32_SFLOAT` for its
+own depth image instead of reusing VulkanMod's shared default - a pure
+depth format (no stencil, aspect = depth-only) with guaranteed
+depth-stencil-attachment support on every Vulkan-compliant GPU, the
+standard vendor-safe choice for a sampled shadow map for exactly this
+reason. This image is this mod's own, separate from VulkanMod's main
+depth buffer, so nothing required matching its format. **Awaiting
+confirmation from the user's friend's machine** (the one that showed
+the bug) before considering this closed.
+
 ## Building from source
 
 This depends on the exact VulkanMod jar you're running, placed locally (not
