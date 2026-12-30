@@ -527,6 +527,22 @@ be surprising - watch for a crash first, then check the log for
 `[vulkanmod_shaders] Compute test readback (OK, matches expected i*0.1
 for every element): [...]`.
 
+**DONE, confirmed working - no crash-and-fix cycle needed this time.**
+Full session log (world load, real gameplay, world save/pause), no
+crash anywhere. The readback logged exactly:
+`Compute test readback (OK, matches expected i*0.1 for every element):
+[0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.90000004, 1.0, 1.1, 1.2,
+1.3000001, 1.4, 1.5]` - all 16 values matching `index * 0.1` exactly
+(the trailing-digit values are ordinary float rounding, not errors).
+First genuinely new category of Vulkan machinery in this project to
+work correctly on the very first attempt.
+
+**Still ahead for Phase 5:** feeding this compute output into a later
+graphics pass within the same frame - deliberately deferred from this
+slice since it needs a second raw graphics pipeline sharing VulkanMod's
+own main render pass, a real compatibility risk that deserves its own
+slice now that the compute side itself is proven.
+
 ## Building from source
 
 This depends on the exact VulkanMod jar you're running, placed locally (not
